@@ -1,0 +1,35 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background:#10111a; color:#f5f5ff; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; }
+.wrap { width:min(100% - 2rem, 58rem); margin:auto; }
+header { background:#171827; border-bottom:1px solid #303249; }
+.top { display:flex; align-items:center; gap:.75rem; min-height:4.5rem; flex-wrap:wrap; }
+h1 { font-size:1.28rem; margin:0; }
+h2 { font-size:1.2rem; margin:1.7rem 0 .8rem; }
+small, .muted, time { color:#bdc0d7; }
+#status { margin-left:auto; padding:.35rem .7rem; border-radius:.5rem; background:#2b2b46; }
+.controls, article, .empty { background:#191a2a; border:1px solid #32344b; border-radius:.75rem; padding:1rem; }
+.controls { margin-top:1rem; }
+.actions { display:flex; gap:.55rem; flex-wrap:wrap; align-items:center; margin-top:.55rem; }
+input[type=password] { flex:1; min-width:12rem; padding:.66rem; background:#11121d; border:1px solid #6b6e8f; color:inherit; border-radius:.4rem; font:inherit; }
+.check { display:block; margin:.7rem 0; }
+button { background:#a99bff; color:#171126; border:1px solid transparent; padding:.58rem .8rem; font:inherit; font-weight:650; border-radius:.44rem; cursor:pointer; }
+button.secondary { background:#282942; color:#f3efff; border-color:#565978; }
+button:disabled { opacity:.55; cursor:default; }
+:focus-visible { outline:2px solid #d0c6ff; outline-offset:3px; }
+#message:empty { display:none; }
+#message { color:#dfd6ff; }
+.signals { display:grid; gap:.6rem; margin-bottom:2rem; }
+article header { border:0; background:none; display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
+article h3 { margin:0; font-size:1.12rem; }
+article time { margin-left:auto; font-variant-numeric:tabular-nums; }
+.direction { padding:.2rem .42rem; border-radius:.3rem; font-weight:750; }
+.call { color:#adf7d7; background:#183a33; }
+.put { color:#ffc1ce; background:#492635; }
+.risk { color:#ffdb9b; background:#503612; }
+article p { margin:.55rem 0; }
+details { margin-top:.6rem; color:#d9d8ef; }
+summary { cursor:pointer; }
+canvas { width:100%; max-width:46rem; height:auto; background:#11121d; margin-top:.6rem; display:block; }
+article:target { border-color:#b9aaff; }

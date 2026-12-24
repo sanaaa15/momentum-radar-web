@@ -1,0 +1,257 @@
+(() => {
+  const M=globalThis.RadarMarket||(typeof require==='function'?require('./market-api.js'):null)
+  const {MIN,dayOf,minuteOf,dayStart,finite}=M
+  const MIN_VOLUME=5, BAR_AGE=5000, QUOTE_AGE=3000, LATENCY=250
+  const near=(a,b)=>Math.abs(a-b)<=1e-10*Math.max(1,Math.abs(a),Math.abs(b))
+  const integer=n=>Number.isSafeInteger(n)
+  const fresh=(item,key,now,age=QUOTE_AGE)=>item&&item.key===key&&integer(item.at)&&
+    integer(item.available)&&now-age<=item.at&&item.at<=item.available&&item.available<=now
+  const freshTrade=(trade,key,now)=>fresh(trade,key,now)&&finite(trade.price)&&trade.price>0
+  const validBook=q=>q&&finite(q.bid)&&finite(q.ask)&&0<q.bid&&q.bid<=q.ask
+  const validBar=b=>[b.o,b.h,b.l,b.c].every(finite)&&0<b.l&&b.l<=Math.min(b.o,b.c)&&
+    Math.max(b.o,b.c)<=b.h&&integer(b.v)&&b.v>=0
+  const publicId=row=>[row.symbol,row.side,row.at].join('-')
+
+  class Indicators{
+    constructor(){
+      this.n=this.pv=this.volume=this.trSum=0
+      this.prev=this.fast=this.slow=this.atr=null
+      this.volumes=[]
+    }
+    add(b){
+      const baselineBars=this.volumes.length
+      const base=baselineBars>=14?this.volumes.reduce((sum,v)=>sum+v,0)/baselineBars:null
+      this.volumes.push(b.v)
+      if(this.volumes.length>15)this.volumes.shift()
+      const width=b.h-b.l
+      const tr=this.n?Math.max(width,Math.abs(b.h-this.prev),Math.abs(b.l-this.prev)):width
+      this.n++
+      if(this.n<=14){
+        this.trSum+=tr
+        if(this.n===14)this.atr=this.trSum/14
+      }else this.atr=(13*this.atr+tr)/14
+      this.fast=this.fast===null?b.c:this.fast+(b.c-this.fast)/3
+      this.slow=this.slow===null?b.c:this.slow+(b.c-this.slow)/7
+      this.volume+=b.v
+      this.pv+=(b.h+b.l+b.c)/3*b.v
+      const change=this.prev===null?null:b.c-this.prev
+      this.prev=b.c
+      return {bars:this.n,ema5:this.fast,ema13:this.slow,atr:this.atr,
+        vwap:this.volume?this.pv/this.volume:null,change,body:width?(b.c-b.o)/width:null,
+        range:width,baseline:base,baseline_bars:baselineBars,ratio:base?b.v/base:null}
+    }
+  }
+
+  function direction(d,tick){
+    if(!finite(tick)||tick<=0)return 'NO_TICK'
+    if(d.vwap===null)return 'ZERO_VOLUME'
+    if(d.bars<15&&d.baseline_kind!=='opening')return 'WARMUP'
+    if(!d.baseline)return 'ZERO_BASELINE'
+    if(d.ratio<MIN_VOLUME)return 'LOW_VOLUME'
+    if(!d.range||(d.range<2*tick&&!near(d.range,2*tick)))return 'SMALL_RANGE'
+    const diff=d.ema5-d.ema13
+    if(!diff)return 'EMA_EQUAL'
+    const sign=diff>0?1:-1
+    if(sign*(d.close-d.vwap)<=0)return 'VWAP'
+    if(sign*d.change<=0)return 'MOVEMENT'
+    if(sign*d.body<.30&&!near(sign*d.body,.30))return 'BODY'
+    return sign>0?'CE':'PE'
+  }
+  function atm(options,side,price,day){
+    let best=null
+    for(const o of options){
+      if(o.side!==side||o.expiry<day)continue
+      if(!best||o.expiry<best.expiry||(o.expiry===best.expiry&&
+        (Math.abs(o.strike-price)<Math.abs(best.strike-price)||
+        (near(Math.abs(o.strike-price),Math.abs(best.strike-price))&&o.strike<best.strike))))best=o
+    }
+    return best
+  }
+  function entryUntil(session,option,now){
+    let limit=session.end-30*MIN
+    if(option.expiry===dayOf(now))limit=Math.min(limit,session.end-60*MIN+1,dayStart(option.expiry)+870*MIN+1)
+    return limit
+  }
+  function quoteError(q,key,now,d){
+    if(!q||q.key!==key)return 'NO_QUOTE'
+    Object.assign(d,{quote_at:q.at,quote_available:q.available,bid:q.bid,ask:q.ask,
+      bid_qty:q.bidQty??null,ask_qty:q.askQty??null})
+    if(!fresh(q,key,now))return 'STALE_QUOTE'
+    if(!validBook(q))return 'INVALID_QUOTE'
+    d.spread=2*(q.ask-q.bid)/(q.ask+q.bid)
+    if(d.spread>.02&&!near(d.spread,.02))return 'WIDE_SPREAD'
+    return null
+  }
+  class Scanner{
+    constructor({symbol,future,options},session){
+      Object.assign(this,{symbol,future,options,session})
+      this.expected=session.start
+      this.run=null
+      this.ind=new Indicators()
+      this.openingInd=null
+      this.openingBars=[]
+      this.profile=null
+      this.last=0
+    }
+    openingMetrics(b){
+      this.openingBars.push(b)
+      let metrics
+      if(!this.openingInd){
+        if(!this.profile?.seed||this.profile.seed.length<14)return {}
+        this.openingInd=new Indicators()
+        for(const [h,l,c] of this.profile.seed)this.openingInd.add({o:c,h,l,c,v:0})
+        for(const prior of this.openingBars)metrics=this.openingInd.add(prior)
+      }else metrics=this.openingInd.add(b)
+      const base=this.profile?.typical[minuteOf(b.start)]
+      if(!finite(base)||base<=0)return {}
+      return {baseline:base,ratio:b.v/base,baseline_bars:0,baseline_kind:'opening',
+        ema5:metrics.ema5,ema13:metrics.ema13,atr:metrics.atr,change:metrics.change}
+    }
+    evaluate(b,now,trade,quotes,seed=false){
+      const d={symbol:this.symbol,future:this.future.key,bar:b.start,received:b.available,
+        decision:now,close:b.c,volume:b.v,outcome:'REJECT'}
+      const reject=(reason,reset=true)=>{
+        if(reset)this.run=null
+        return {...d,reason}
+      }
+      if(b.key!==this.future.key)return reject('WRONG_FUTURE',false)
+      if(![b.start,b.available,now].every(integer)||b.start%MIN)return reject('INVALID_TIME',false)
+      const end=b.start+MIN
+      if(b.start<this.session.start||b.start>=this.session.end)return reject('OUTSIDE_SESSION',false)
+      if(b.start!==this.expected)return reject(b.start<this.expected?'OUT_OF_ORDER':'GAP',false)
+      if(now<end||b.available<end)return reject('INCOMPLETE',false)
+      if(b.available>now||now<this.last||b.available<this.last)return reject('NOT_AVAILABLE',false)
+      if(!validBar(b))return reject('INVALID_BAR',false)
+      this.last=now;this.expected=end
+      Object.assign(d,this.ind.add(b),{delay_ms:now-end,trade_at:trade?.at??null,trade_available:trade?.available??null})
+      if(d.bars<15)Object.assign(d,this.openingMetrics(b))
+      if(seed)return reject('HISTORY_ONLY')
+      if(now-end>BAR_AGE)return reject('LATE_BAR')
+      if(!trade)return reject('NO_TRADE')
+      if(!freshTrade(trade,b.key,now))return reject('STALE_TRADE')
+      Object.assign(d,{price:trade.price,trade_age_ms:now-trade.at})
+      if(now>=this.session.end-30*MIN)return reject('CLOSING_WINDOW')
+      const side=direction(d,this.future.tick)
+      if(!['CE','PE'].includes(side))return reject(side)
+      d.side=side
+      const option=atm(this.options,side,trade.price,dayOf(now))
+      if(!option)return reject('NO_OPTION')
+      Object.assign(d,{option:option.key,strike:option.strike,expiry:option.expiry,lot:option.lot,tick:option.tick})
+      if(!finite(option.tick)||option.tick<=0||!finite(option.strike)||option.strike<=0||
+        !integer(option.lot)||option.lot<=0)return reject('OPTION_METADATA')
+      d.end=this.session.end
+      d.entry_until=entryUntil(this.session,option,now)
+      if(now>=d.entry_until)return reject('EXPIRY_WINDOW')
+      const error=quoteError(quotes.get(option.key),option.key,now,d)
+      if(error)return reject(error)
+      if(this.run===side)return {...d,outcome:'SUPPRESSED',reason:'SAME_RUN'}
+      this.run=side
+      return {...d,outcome:'ALERT',reason:'QUALIFIED'}
+    }
+  }
+
+  class Paper{
+    constructor(signal){
+      this.sign=signal.side==='CE'?1:-1
+      this.row={}
+      for(const field of ['symbol','future','option','decision','side','end','entry_until','lot','atr'])this.row[field]=signal[field]
+      this.row.state='PENDING'
+      this.last=this.request=signal.decision
+      this.lastExitBar=-1
+    }
+    step(now,{quote,trade,completed}={}){
+      const r=this.row
+      if(now<this.last||!['PENDING','OPEN','EXIT'].includes(r.state))return null
+      this.last=now
+      if(r.state==='PENDING'&&now>=r.entry_until){
+        Object.assign(r,{state:'REJECTED',reason:'NO_ENTRY_ASK'});return {...r}
+      }
+      if(now>r.end){
+        Object.assign(r,{state:'UNRESOLVED',reason:r.state==='EXIT'?'NO_EXIT_BID':'NO_EXIT_BAR'});return {...r}
+      }
+      if(r.state==='OPEN'){
+        if(!completed||completed.key!==r.future||!(r.filled<completed.start+MIN&&
+          completed.start+MIN<=completed.available&&completed.available<=now)||
+          now-(completed.start+MIN)>BAR_AGE||completed.start<=this.lastExitBar)return null
+        this.lastExitBar=completed.start
+        const reason=this.sign*(completed.c-r.stop)<=0?'STOP':this.sign*(completed.c-r.target)>=0?'TARGET':
+          completed.start+MIN>=r.end-15*MIN?'EOD':null
+        if(!reason)return null
+        Object.assign(r,{state:'EXIT',reason,exit_decision:now,exit_bar:completed.start})
+        this.request=now
+        return {...r}
+      }
+      if(!fresh(quote,r.option,now)||quote.available!==now||quote.at<this.request+LATENCY)return null
+      if(finite(quote.bid)&&finite(quote.ask)&&0<quote.ask&&quote.ask<quote.bid)return null
+      if(r.state==='PENDING'){
+        if(!finite(quote.ask)||quote.ask<=0)return null
+        if(!freshTrade(trade,r.future,now)||!finite(r.atr)||r.atr<=0){
+          Object.assign(r,{state:'REJECTED',reason:'NO_FILL_REFERENCE'})
+        }else Object.assign(r,{state:'OPEN',entry:quote.ask,filled:now,underlying:trade.price,
+          stop:trade.price-this.sign*1.5*r.atr,target:trade.price+this.sign*3*r.atr})
+      }else{
+        if(!finite(quote.bid)||quote.bid<=0)return null
+        Object.assign(r,{state:'CLOSED',exit:quote.bid,exited:now,net:Math.round((quote.bid-r.entry)*r.lot*100)/100})
+      }
+      return {...r}
+    }
+  }
+  class Timeline{
+    constructor(line,session,{paper=true}={}){
+      this.scanner=new Scanner(line,session)
+      this.paper=paper
+      this.trade=null;this.quotes=new Map();this.positions=[];this.clock=0
+      this.atm=new Set()
+    }
+    record(now,item,seed=false){
+      if(now<this.clock||item?.available>now)return []
+      this.clock=now
+      const records=[]
+      let completed=null,quote=null
+      if(item?.type==='trade'){
+        this.trade=!this.trade||item.at>=this.trade.at?item:null
+        if(freshTrade(this.trade,this.scanner.future.key,now)){
+          this.atm=new Set(['CE','PE'].map(side=>atm(this.scanner.options,side,item.price,dayOf(now))?.key).filter(Boolean))
+        }
+      }else if(item?.type==='quote'){
+        const old=this.quotes.get(item.key)
+        if(old&&old.at>item.at)this.quotes.delete(item.key)
+        else{this.quotes.set(item.key,item);quote=item}
+      }else if(item?.type==='bar'){
+        const result=this.scanner.evaluate(item,now,this.trade,this.quotes,seed)
+        records.push(result)
+        // Paper exits follow fresh live candles independently of history gaps.
+        // Recovered candles rebuild indicators and never generate late exits.
+        if(!seed&&Number.isSafeInteger(item.start)&&item.start%MIN===0&&
+          item.key===this.scanner.future.key&&item.start>=this.scanner.session.start&&
+          item.start<this.scanner.session.end&&validBar(item))completed=item
+        if(this.paper&&result.outcome==='ALERT')this.positions.push(new Paper(result))
+      }
+      for(const position of this.positions){
+        const change=position.step(now,{quote,trade:this.trade,completed})
+        if(change)records.push(change)
+      }
+      this.positions=this.positions.filter(p=>!['CLOSED','UNRESOLVED','REJECTED'].includes(p.row.state))
+      return records
+    }
+  }
+  function publicSignal(r,futureExpiry){
+    const bidSize=r.bid_qty,askSize=r.ask_qty
+    const depthRatio=integer(bidSize)&&integer(askSize)&&bidSize>0&&askSize>0?bidSize/askSize:null
+    const analysis={option:r.option,strike:r.strike,expiry:r.expiry,lot:r.lot,bid:r.bid,ask:r.ask,
+      spread:r.spread,futureExpiry,close:r.close,price:r.price,ema5:r.ema5,ema13:r.ema13,vwap:r.vwap,
+      body:r.body,atr:r.atr,change:r.change,bar:r.bar,barDelayMs:r.delay_ms,bidSize,askSize,depthRatio}
+    return {symbol:r.symbol,side:r.side==='CE'?'CALL':'PUT',at:r.decision,
+      volume:Math.round(r.ratio*100)/100,until:Math.min(r.decision+3001,r.trade_at+3001,r.quote_at+3001),
+      baselineBars:r.baseline_bars,...(r.baseline_kind==='opening'?{baselineType:'opening'}:{}),analysis}
+  }
+  function riskEvent(row,quote,now){
+    const reference=row.analysis?.ask
+    if(!finite(reference)||reference<=0||quote.key!==row.analysis.option||
+      !fresh(quote,quote.key,now)||!validBook(quote)||quote.bid>reference*.95+1e-9)return null
+    return {kind:'RISK_ALERT',id:publicId(row),symbol:row.symbol,side:row.side,option:quote.key,
+      signalAt:row.at,at:now,reference,bid:quote.bid,drop:Math.round(10000*(1-quote.bid/reference))/100}
+  }
+  globalThis.RadarEngine={Indicators,Scanner,Paper,Timeline,direction,atm,fresh,freshTrade,validBook,validBar,publicSignal,publicId,riskEvent}
+  if(typeof module!=='undefined')module.exports=globalThis.RadarEngine
+})()

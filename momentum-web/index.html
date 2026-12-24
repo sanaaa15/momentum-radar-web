@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Momentum Radar</title>
+  <link rel="icon" href="radar32.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="browser-storage.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header><div class="wrap top"><img src="radar32.png" width="32" height="32" alt=""><h1>Momentum Radar</h1><span id="status" role="status">Demo mode</span></div></header>
+  <main class="wrap">
+    <section class="controls" aria-label="Scanner controls">
+      <form id="connect">
+        <label for="token">Upstox Analytics Token</label>
+        <div class="actions"><input id="token" type="password" autocomplete="off" spellcheck="false" maxlength="4096" required><button type="submit">Connect live scanner</button></div>
+        <label class="check"><input id="remember" type="checkbox"> Remember on this device</label>
+      </form>
+      <div class="actions">
+        <button id="resume" class="secondary" hidden>Reconnect</button>
+        <button id="disconnect" class="secondary" hidden>Disconnect</button>
+        <button id="forget" class="secondary" hidden>Forget saved token</button>
+        <button id="notifications" class="secondary">Enable desktop alerts</button>
+        <button id="test" class="secondary">Test alert</button>
+        <button id="update" class="secondary" hidden>Load update</button>
+      </div>
+      <p class="muted">Keep this tab open and your computer awake for live alerts.</p>
+      <p id="message" role="status"></p>
+    </section>
+    <section aria-labelledby="signals-title">
+      <h2 id="signals-title">Today’s signals <small id="count"></small></h2>
+      <p id="empty" class="empty">Connect your token to receive live CALL and PUT alerts.</p>
+      <div id="signals" class="signals"></div>
+    </section>
+  </main>
+</body>
+</html>
