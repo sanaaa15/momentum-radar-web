@@ -74,7 +74,7 @@ async function loadDay(api, day, progress) {
   if (![...futures.values()].some(bars => bars.has(session.start))) {
     throw Error('No opening candles available. Try a recent trading day.');
   }
-  const keys = [...new Set(signals.map(signal => signal.option))];
+  const keys = [...new Set(signals.filter(signal => signal.strong).map(signal => signal.option))];
   await load(keys, options, 'Options');
   if (keys.length && !options.size) throw Error('No option history returned by Upstox. Try Load Day again.');
   const coverage = { complete, instruments: lines.length, options: keys.filter(key => options.get(key)?.size).length,
@@ -123,17 +123,25 @@ class Replay {
       const position = new RadarEngine.Paper(signal);
       const row = position.row;
       Object.assign(row, { strike: signal.strike, expiry: signal.expiry, volume: signal.ratio,
+        protect: true, strong: signal.strong,
         close: signal.close, ema5: signal.ema5, ema13: signal.ema13, vwap: signal.vwap, body: signal.body,
         setup: signal.setup, id: [signal.symbol, signal.side, now].join('-') });
       const bars = this.options.get(signal.option);
       const previous = bars?.get(now - MIN);
       row.optionLots = previous?.v / signal.lot;
       const next = bars?.get(now);
-      if (!previous || !next?.v) Object.assign(row, { state: 'REJECTED', reason: 'Missing Option Candle' });
+      if (!signal.strong) Object.assign(row, { state: 'REJECTED', reason: 'Only 3 of 4 Confirmations' });
+      else if (!previous || !next?.v) Object.assign(row, { state: 'REJECTED', reason: 'Missing Option Candle' });
       else if (!WebStrategy.liquid(previous, row.lot)) Object.assign(row, { state: 'REJECTED', reason: 'Weak Option Candle' });
-      else if (Math.round(next.o * row.lot * 100) > Math.round(RadarPortfolio.totals(this.rows()).available * 100)) {
-        Object.assign(row, { state: 'REJECTED', reason: 'Insufficient Capital' });
+      else if (this.rows().some(r => r.symbol === row.symbol && RadarPortfolio.active(r))) {
+        Object.assign(row, { state: 'REJECTED', reason: 'Already Open' });
       } else {
+        row.quantity = RadarPortfolio.size(signal, RadarPortfolio.totals(this.rows()).available, next.o, previous.v);
+        if (!row.quantity) {
+          Object.assign(row, { state: 'REJECTED', reason: 'Over Trade Budget' });
+          this.positions.push(position);
+          continue;
+        }
         position.fill(now, next.o, signal.close);
         row.mark = row.entry;
         row.markAt = now;

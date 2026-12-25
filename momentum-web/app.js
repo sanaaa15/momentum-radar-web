@@ -93,15 +93,18 @@ function renderTotals() {
   get('invested').textContent = money(summary.invested) + ' Invested';
   get('closed').textContent = all.filter(r => r.state === 'CLOSED').length + ' Closed';
   get('open').textContent = all.filter(r => r.filled && r.state !== 'CLOSED').length + ' Open';
-  get('tradeCount').textContent = all.length + ' Trades';
-  get('tradeEmpty').hidden = !!all.length;
+  const count = all.filter(r => r.state !== 'REJECTED').length;
+  get('tradeCount').textContent = count + ' Trades';
+  get('tradeEmpty').hidden = !!count;
 }
 
 function renderTrade(r, replay = false) {
+  if (r.state === 'REJECTED') return;
   const id = (replay ? 'replay-' : 'trade-') + r.id;
   const item = get(id) || element('article');
   const opened = r.filled && r.state !== 'CLOSED';
-  const pnl = opened ? (r.mark - r.entry) * r.lot : r.net;
+  const units = RadarPortfolio.quantity(r);
+  const pnl = opened ? (r.mark - r.entry) * units : r.net;
   const labels = { PENDING: 'Waiting for Ask', OPEN: 'Open', EXIT: 'Waiting for Bid',
     CLOSED: 'Closed', REJECTED: 'Skipped', UNRESOLVED: 'Unresolved' };
   if (!item.id) {
@@ -130,15 +133,22 @@ function renderTrade(r, replay = false) {
     button.onclick = () => scanner?.postMessage({ type: 'close', id: r.id });
   }
   const profit = item.querySelector('strong');
+  profit.hidden = !r.filled;
   profit.textContent = Number.isFinite(pnl) ? signed(pnl) : '—';
   profit.className = pnl > 0 ? 'positive' : pnl < 0 ? 'negative' : '';
-  const values = [clock(r.filled), clock(r.exited), r.lot, money(r.entry), money(r.exit), opened ? money(r.mark) : '—'];
-  item.querySelectorAll('b').forEach((node, i) => { node.textContent = values[i]; });
-  const reasons = { STOP: 'ATR Stop', TARGET: 'ATR Target', EOD: 'Session Close', MANUAL: 'Manual Close',
+  const count = units / r.lot;
+  const values = [clock(r.filled), clock(r.exited), count + (count === 1 ? ' Lot' : ' Lots') + ' · ' + units,
+    money(r.entry), money(r.exit), money(r.mark)];
+  item.querySelectorAll('b').forEach((node, i) => {
+    node.parentElement.hidden = !r.filled || (i === 1 || i === 4 ? !r.exited : i === 5 && !opened);
+    node.textContent = values[i];
+  });
+  const reasons = { STOP: 'ATR Stop', TRAIL: 'Trailing Stop', TARGET: 'ATR Target', EOD: 'Session Close', MANUAL: 'Manual Close',
     NO_ENTRY_ASK: 'No Fresh Ask', NO_EXIT_BID: 'No Fresh Bid', NO_EXIT_BAR: 'Feed Interrupted' };
   const info = [labels[r.state], reasons[r.reason] || r.reason, 'Expiry ' + r.expiry];
   if (replay) info.push('Signal ' + clock(r.decision), r.volume.toFixed(2) + '× RVOL',
-    r.setup === 'RECONFIRMED' ? 'Pullback Confirmed' : 'Retest Breakout');
+    r.setup === 'RECONFIRMED' ? 'Pullback Confirmed' : r.setup === 'BASE' ? 'Tight Base Breakout' : 'Retest Breakout');
+  if (r.filled && r.strong !== undefined) info.push(r.strong ? '4/4 Confirmations' : '3/4 Confirmations');
   if (r.filled) info.push('Futures Entry ' + money(r.underlying), 'Stop ' + money(r.stop), 'Target ' + money(r.target));
   if (opened) info.push((replay ? 'Price at ' : 'Bid at ') + clock(r.markAt));
   if (opened && !connected && !replay) info.push('Prices Paused');
@@ -148,11 +158,18 @@ function renderTrade(r, replay = false) {
 }
 
 function refreshButtons() {
+  const available = RadarPortfolio.totals(trades.values()).available;
   for (const [id, button] of buttons) {
     const row = rows.get(id);
     const expired = Date.now() >= row.at + 60000;
-    button.disabled = !connected || expired || trades.has(id);
-    button.textContent = trades.has(id) ? 'In Trade Log' : expired ? 'Entry Expired' : 'Take Paper Trade';
+    const q = row.analysis;
+    const units = RadarPortfolio.size({ ...q, strong: row.strong }, available,
+      q.ask, Math.min(q.askSize, q.bidSize));
+    const count = units / q.lot;
+    const active = [...trades.values()].some(t => t.symbol === row.symbol && RadarPortfolio.active(t));
+    button.disabled = !connected || expired || trades.has(id) || active || !count;
+    button.textContent = trades.has(id) ? 'In Trade Log' : expired ? 'Entry Expired' : active ? 'Already Open' :
+      !count ? 'Over Budget' : 'Take Paper Trade · ' + count + (count === 1 ? ' Lot' : ' Lots');
   }
 }
 
@@ -165,8 +182,9 @@ function addSignal(row) {
   element('span', row.side, header, 'direction ' + row.side.toLowerCase());
   element('h3', row.symbol + ' · ' + quote.strike + ' ' + (row.side === 'CALL' ? 'CE' : 'PE'), header);
   element('time', clock(row.at) + ' IST', header);
-  element('p', 'Ask ' + money(quote.ask) + ' · Bid ' + money(quote.bid) + ' · ' + row.volume + '× RVOL', item);
-  element('p', 'Expiry ' + quote.expiry + ' · ' + quote.lot + ' units · ' + money(quote.ask * quote.lot) + ' per lot', item, 'muted');
+  element('p', 'Ask ' + money(quote.ask) + ' · Bid ' + money(quote.bid) + ' · ' + row.volume + '× RVOL' +
+    (row.strong === undefined ? '' : row.strong ? ' · 4/4 Confirmations' : ' · 3/4 Confirmations'), item);
+  element('p', 'Expiry ' + quote.expiry + ' · ' + quote.lot + ' units per lot · ' + money(quote.ask * quote.lot) + ' per lot', item, 'muted');
   const action = element('div', null, item, 'actions');
   const take = element('button', 'Take Paper Trade', action);
   buttons.set(id, take);
@@ -218,7 +236,10 @@ function receive({ data }) {
     const row = data.row;
     const changed = trades.get(row.id)?.state !== row.state;
     trades.set(row.id, row);
-    renderTrade(row);
+    if (row.state === 'REJECTED') {
+      get('trade-' + row.id)?.remove();
+      message('Skipped ' + row.symbol + ' · ' + row.reason);
+    } else renderTrade(row);
     renderTotals();
     refreshButtons();
     save(changed);
@@ -407,6 +428,8 @@ function clearReplay() {
   replayWorker = null;
   get('playback').hidden = get('cancelReplay').hidden = true;
   get('replayTrades').replaceChildren();
+  get('skippedList').replaceChildren();
+  get('skippedSetups').open = false;
   get('replayTotals').replaceChildren();
   get('loadDay').disabled = get('replayDate').disabled = false;
   get('replayStatus').textContent = replayToken ? 'Select a recent session using currently listed contracts.' :
@@ -445,7 +468,18 @@ function renderReplay(data) {
   get('coverage').textContent = coverage.complete + ' of ' + coverage.instruments + ' futures with full sessions · ' +
     coverage.options + ' of ' + coverage.requested + ' option contracts available · ' +
     unresolved + ' unresolved trades';
-  for (const trade of trades) renderTrade(trade, true);
+  get('skippedSetups').hidden = !skipped;
+  get('skippedTitle').textContent = 'Skipped Setups (' + skipped + ')';
+  get('noFills').hidden = trades.some(t => t.filled);
+  for (const trade of trades) {
+    if (trade.filled) renderTrade(trade, true);
+    else if (!get('skip-' + trade.id)) {
+      const line = element('p', clock(trade.decision) + ' · ' + trade.symbol + ' ' + trade.strike + ' ' +
+        trade.side + ' · ' + trade.reason);
+      line.id = 'skip-' + trade.id;
+      get('skippedList').prepend(line);
+    }
+  }
 }
 
 get('replayForm').onsubmit = event => {

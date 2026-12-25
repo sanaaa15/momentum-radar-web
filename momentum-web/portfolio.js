@@ -2,15 +2,22 @@ const { Paper, fresh, freshTrade, validBook } = globalThis.RadarEngine;
 const CAPITAL = 5000000;
 const cents = amount => Math.round(amount * 100);
 const active = row => ['PENDING', 'OPEN', 'EXIT'].includes(row.state);
+const quantity = row => row.quantity ?? row.lot;
+
+function size(signal, available, price, depth = Infinity) {
+  const budget = Math.min(available, CAPITAL / 100 * (signal.strong ? .40 : .25));
+  const lots = Math.floor(Math.min(cents(budget) / cents(price * signal.lot), depth / signal.lot));
+  return lots * signal.lot;
+}
 
 function totals(trades) {
   let booked = 0, invested = 0, floating = 0, reserved = 0;
   for (const row of trades) {
     if (row.state === 'CLOSED') booked += cents(row.net);
-    else if (row.state === 'PENDING') reserved += cents(row.ask * row.lot);
+    else if (row.state === 'PENDING') reserved += cents(row.ask * quantity(row));
     else if (row.filled) {
-      invested += cents(row.entry * row.lot);
-      if (row.mark) floating += cents((row.mark - row.entry) * row.lot);
+      invested += cents(row.entry * quantity(row));
+      if (row.mark) floating += cents((row.mark - row.entry) * quantity(row));
     }
   }
   return { capital: CAPITAL / 100, available: (CAPITAL + booked - invested - reserved) / 100,
@@ -37,10 +44,12 @@ class Position extends Paper {
       if (!freshTrade(trade, r.future, now) || !(quote.askQty >= r.lot) ||
         2 * (quote.ask - quote.bid) / (quote.ask + quote.bid) > .02) return null;
       const available = totals(this.book.rows.filter(row => row !== r)).available;
-      if (cents(quote.ask * r.lot) > cents(available)) {
+      const units = size(r, available, quote.ask, Math.min(quote.askQty, quote.bidQty));
+      if (!units) {
         Object.assign(r, { state: 'REJECTED', reason: 'Insufficient capital' });
         return { ...r };
       }
+      r.quantity = Math.min(quantity(r), units);
     }
     if (r.filled && current && now <= r.end) {
       r.mark = quote.bid;
@@ -50,7 +59,7 @@ class Position extends Paper {
         this.book.send({ type: 'warning', row: r });
       }
     }
-    if (r.state === 'EXIT' && (!current || !(quote.bidQty >= r.lot)) && now <= r.end) return null;
+    if (r.state === 'EXIT' && (!current || !(quote.bidQty >= quantity(r))) && now <= r.end) return null;
     if (r.state === 'OPEN' && now >= r.end - 15 * 60000 && now <= r.end) {
       return this.exit(now, 'EOD');
     }
@@ -98,8 +107,11 @@ class Portfolio {
     if (!signal || now >= signal.entry_until || now - signal.decision > 60000) return 'This alert has expired.';
     if (this.rows.some(row => row.id === id)) return 'Already added to your trades.';
     if (this.engine.snapshot(now).status !== 'Scanning') return 'Waiting for a live feed.';
-    if (cents(signal.ask * signal.lot) > cents(totals(this.rows).available)) return 'Insufficient paper capital for one lot.';
+    if (this.rows.some(row => row.symbol === signal.symbol && active(row))) return 'A trade is already active for this stock.';
+    const units = size(signal, totals(this.rows).available, signal.ask, Math.min(signal.ask_qty, signal.bid_qty));
+    if (!units) return 'One lot exceeds the available trade budget.';
     const row = { ...new Paper(signal).row, id, strike: signal.strike, expiry: signal.expiry,
+      quantity: units, strong: signal.strong, protect: true,
       requested: now, ask: signal.ask, entry_until: Math.min(signal.entry_until, now + 10000) };
     this.rows.unshift(row);
     this.engine.lines.get(row.future).positions.push(new Position(row, this));
@@ -115,5 +127,5 @@ class Portfolio {
   }
 }
 
-globalThis.RadarPortfolio = { Portfolio, totals, active };
+globalThis.RadarPortfolio = { Portfolio, totals, active, size, quantity };
 if (typeof module !== 'undefined') module.exports = globalThis.RadarPortfolio;

@@ -56,7 +56,7 @@
         <button id="loadDay">Load Day</button>
         <button type="button" id="cancelReplay" class="secondary" hidden>Clear Replay</button>
       </form>
-      <p>Replay starts with ₹50,000 and takes one lot per qualifying setup when cash permits. Upstox provides traded prices, so replay estimates fills using the next option candle’s opening price. Results exclude fees and taxes.</p>
+      <p>Replay starts with ₹50,000 and automatically takes only setups with all four confirmations. Fills use the next option candle’s open and exclude fees and taxes.</p>
       <p id="replayStatus" role="status">Connect Upstox to replay a recent trading day.</p>
       <div id="playback" hidden>
         <div class="actions">
@@ -67,17 +67,23 @@
         </div>
         <div id="replayTotals" class="metrics"></div>
         <p id="coverage"></p>
+        <details id="skippedSetups" hidden>
+          <summary id="skippedTitle"></summary>
+          <div id="skippedList"></div>
+        </details>
+        <p id="noFills" hidden>No trades filled by this time.</p>
         <div id="replayTrades"></div>
       </div>
     </details>
     <div class="dashboard">
       <section class="panel ledger" aria-labelledby="trades-title">
         <div class="heading"><h2 id="trades-title">Today’s Trades</h2><small id="tradeCount"></small></div>
-        <p id="tradeEmpty" class="empty">Choose <b>Take Paper Trade</b> on a live alert to simulate one lot.</p>
+        <p id="tradeEmpty" class="empty">Choose <b>Take Paper Trade</b> on a live alert to simulate the suggested size.</p>
         <div id="trades"></div>
         <details class="rules">
           <summary>How Entries and Exits Work</summary>
-          <p>Entries use the next eligible ask. Open P&amp;L uses the latest bid. Exits use the next eligible bid after a manual close, a futures candle closing at the 1.5 ATR stop or 3 ATR target, or 15 minutes before market close.</p>
+          <p>Entries need three of four confirmations. These are 2.5× relative volume, a 1.25 ATR move over three minutes, an 80% candle body and a close in the top 10% for calls or bottom 10% for puts. The budget is ₹12,500 for three confirmations and ₹20,000 for all four, subject to cash and liquidity.</p>
+          <p>Entries use the next eligible ask. Open P&amp;L uses the latest bid. The initial stop is 1.5 ATR and the target is 3 ATR. After a favourable close of 1.5 ATR, the stop trails the best close by 1 ATR. Exits use the next eligible bid after a stop, target, manual close or the end-of-day cutoff.</p>
           <p>A 5% premium drop triggers a warning. P&amp;L excludes fees and taxes. Keep the tab open and your computer awake for live prices and alerts.</p>
         </details>
       </section>

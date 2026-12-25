@@ -186,7 +186,7 @@
     }
     settle(now,price){
       const r=this.row
-      Object.assign(r,{state:'CLOSED',exit:price,exited:now,net:Math.round((price-r.entry)*r.lot*100)/100})
+      Object.assign(r,{state:'CLOSED',exit:price,exited:now,net:Math.round((price-r.entry)*(r.quantity??r.lot)*100)/100})
     }
     step(now,{quote,trade,completed}={}){
       const r=this.row
@@ -203,7 +203,11 @@
           completed.start+MIN<=completed.available&&completed.available<=now)||
           now-(completed.start+MIN)>BAR_AGE||completed.start<=this.lastExitBar)return null
         this.lastExitBar=completed.start
-        const reason=this.sign*(completed.c-r.stop)<=0?'STOP':this.sign*(completed.c-r.target)>=0?'TARGET':
+        if(r.protect&&this.sign*(completed.c-r.underlying)>=1.5*r.atr){
+          const next=completed.c-this.sign*r.atr
+          if(this.sign*(next-r.stop)>0){r.stop=next;r.trailing=true}
+        }
+        const reason=this.sign*(completed.c-r.stop)<=0?(r.trailing?'TRAIL':'STOP'):this.sign*(completed.c-r.target)>=0?'TARGET':
           completed.start+MIN>=r.end-15*MIN?'EOD':null
         if(!reason)return null
         Object.assign(r,{state:'EXIT',reason,exit_decision:now,exit_bar:completed.start})
@@ -271,7 +275,8 @@
       body:r.body,atr:r.atr,change:r.change,bar:r.bar,barDelayMs:r.delay_ms,bidSize,askSize,depthRatio}
     return {symbol:r.symbol,side:r.side==='CE'?'CALL':'PUT',at:r.decision,
       volume:Math.round(r.ratio*100)/100,until:Math.min(r.decision+3001,r.trade_at+3001,r.quote_at+3001),
-      baselineBars:r.baseline_bars,...(r.baseline_kind==='opening'?{baselineType:'opening'}:{}),analysis}
+      baselineBars:r.baseline_bars,...(r.baseline_kind==='opening'?{baselineType:'opening'}:{}),
+      ...(r.strong!==undefined?{strong:r.strong,setup:r.setup}:{}),analysis}
   }
   function riskEvent(row,quote,now){
     const reference=row.analysis?.ask
