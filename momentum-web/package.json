@@ -1,0 +1,19 @@
+{
+  "dependencies": {
+    "@fontsource/dm-sans": "^6.0.0",
+    "@fontsource/ibm-plex-mono": "^6.0.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "build": "node prepare.mjs && next build --webpack",
+    "test": "node visual.cjs"
+  }
+}
