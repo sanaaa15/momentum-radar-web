@@ -42,6 +42,19 @@ Each milestone requires tests. No deployment is authorized by this plan.
 The present `backend/risk.py` module is a tested calculation foundation only;
 it is not connected to a running API or the existing scanner.
 
+The initial migration creates only `users` and `strategy_configs`; it is not
+the complete PRD schema and is not connected to authentication or the web app.
+For development, install `backend/requirements.txt`, set `DATABASE_URL` to a
+dedicated PostgreSQL database, then run `alembic upgrade head` from the project
+root. Back up any existing database before applying migrations. Tests exercise
+upgrade, downgrade and constraints using SQLite and compile PostgreSQL SQL;
+they do not replace a test against a real PostgreSQL server. No existing browser
+data is migrated by this revision.
+
+`backend/paper_ledger.py` is a pure accounting component, not an execution
+engine or a persistent paper account. It consumes already-simulated fills with
+explicit fees; market freshness, liquidity and fee schedules remain unimplemented.
+
 ## Historical replay execution correction
 
 The existing replay conditioned next-open entry and exit fills on the next
