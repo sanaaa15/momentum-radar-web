@@ -39,7 +39,7 @@ async function loadDay(api, day, progress) {
   const master = await api.webMaster();
   progress('Contract Expiries');
   const lines = await universe(master, day, calendar);
-  if (!lines.length) throw Error('No matching contracts in the current Upstox instrument list.');
+  if (!lines.length) throw Error('No matching contracts for this date. Choose a recent trading day.');
   const futures = new Map(), options = new Map(), signals = [];
   let complete = 0;
   async function load(keys, dest, label) {
@@ -70,11 +70,13 @@ async function loadDay(api, day, progress) {
     if (bars.size === (session.end - session.start) / MIN) complete++;
     signals.push(...scan(line, session, bars));
   }
+  if (!futures.size) throw Error('No futures history returned by Upstox. Try Load Day again.');
   if (![...futures.values()].some(bars => bars.has(session.start))) {
     throw Error('No opening candles available. Try a recent trading day.');
   }
   const keys = [...new Set(signals.map(signal => signal.option))];
   await load(keys, options, 'Options');
+  if (keys.length && !options.size) throw Error('No option history returned by Upstox. Try Load Day again.');
   const coverage = { complete, instruments: lines.length, options: keys.filter(key => options.get(key)?.size).length,
     requested: keys.length };
   return new Replay(session, futures, options, signals, coverage);

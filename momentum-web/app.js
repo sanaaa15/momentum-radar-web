@@ -427,6 +427,7 @@ function renderReplay(data) {
   const losses = closed.filter(r => r.net < 0).length;
   const skipped = trades.filter(r => r.state === 'REJECTED').length;
   const unresolved = trades.filter(r => r.state === 'UNRESOLVED').length;
+  if (done && unresolved) get('replayStatus').textContent = 'Replay Complete · Unresolved trades use the last available price.';
   const summary = RadarPortfolio.totals(trades);
   const values = [
     ['Estimated P&L', signed(summary.total)], ['Available Cash', money(summary.available)],

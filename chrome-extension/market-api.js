@@ -41,7 +41,7 @@
       return url.href
     }
     async master(fallback=false){
-      const url=fallback?'/api/instruments':'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz'
+      const url=fallback?'./nse-contracts.json.gz':'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz'
       const response=await this.fetcher(url,{
         credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)})
       if(!response.ok)throw new BrokerError(response.status)
