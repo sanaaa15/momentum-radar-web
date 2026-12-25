@@ -1,0 +1,146 @@
+// Historical playback runs in a separate worker with its own cash and clock.
+const { MIN, dayOf, parseBar, Calendar, universe } = globalThis.RadarMarket;
+const { Scanner } = globalThis.RadarEngine;
+
+function candles(raw, key, day, session) {
+  const bars = new Map();
+  for (const row of raw || []) {
+    const bar = parseBar(row, key, day, 0);
+    if (bar && bar.start >= session.start && bar.start < session.end) {
+      bar.available = bar.start + MIN;
+      bars.set(bar.start, bar);
+    }
+  }
+  return bars;
+}
+
+function scan(info, session, bars) {
+  const scanner = new Scanner(info, session, new WebStrategy());
+  const signals = [];
+  for (let at = session.start; at < session.end; at += MIN) {
+    const bar = bars.get(at);
+    if (!bar) break;
+    const now = bar.available;
+    const trade = bar.v ? { key: bar.key, at: now, available: now, price: bar.c } : null;
+    const signal = scanner.candidate(bar, now, trade);
+    if (signal.outcome !== 'CANDIDATE' || scanner.run === signal.side) continue;
+    scanner.run = signal.side;
+    signals.push(signal);
+  }
+  return signals;
+}
+
+async function loadDay(api, day, progress) {
+  const calendar = new Calendar(api);
+  const session = await calendar.session(day);
+  if (!session) throw Error('No NFO session on this date.');
+  const master = await api.master();
+  const lines = await universe(master, day, calendar);
+  if (!lines.length) throw Error('No matching contracts in the current Upstox instrument list.');
+  const futures = new Map(), options = new Map(), signals = [];
+  let complete = 0;
+  async function load(keys, dest, label) {
+    let count = 0;
+    const queue = [...keys];
+    progress(label, 0, keys.length);
+    async function next() {
+      while (queue.length) {
+        const key = queue.shift();
+        try {
+          const raw = await api.history(key, 'minutes', day, day);
+          dest.set(key, candles(raw, key, day, session));
+        } catch (error) {
+          if ([401, 403, 429].includes(error.status)) throw error;
+        }
+        progress(label, ++count, keys.length);
+      }
+    }
+    await Promise.all([next(), next(), next()]);
+  }
+  await load(lines.map(line => line.future.key), futures, 'Futures');
+  for (const line of lines) {
+    const bars = futures.get(line.future.key);
+    if (!bars) continue;
+    if (bars.size === (session.end - session.start) / MIN) complete++;
+    signals.push(...scan(line, session, bars));
+  }
+  if (![...futures.values()].some(bars => bars.has(session.start))) {
+    throw Error('No opening candles available. Try a recent trading day.');
+  }
+  const keys = [...new Set(signals.map(signal => signal.option))];
+  await load(keys, options, 'Options');
+  const coverage = { complete, instruments: lines.length, options: keys.filter(key => options.get(key)?.size).length,
+    requested: keys.length };
+  return new Replay(session, futures, options, signals, coverage);
+}
+
+class Replay {
+  constructor(session, futures, options, signals, coverage) {
+    Object.assign(this, { session, futures, options, coverage });
+    this.now = session.start;
+    this.positions = [];
+    this.signals = new Map();
+    for (const signal of signals.sort((a, b) => a.symbol.localeCompare(b.symbol))) {
+      if (!this.signals.has(signal.decision)) this.signals.set(signal.decision, []);
+      this.signals.get(signal.decision).push(signal);
+    }
+  }
+
+  step() {
+    if (this.now >= this.session.end) return;
+    this.now += MIN;
+    const now = this.now;
+    for (const position of this.positions) {
+      const row = position.row;
+      if (!['OPEN', 'EXIT'].includes(row.state)) continue;
+      const bars = this.options.get(row.option);
+      const last = bars.get(now - MIN);
+      if (last?.v) {
+        row.mark = last.c;
+        row.markAt = now;
+      }
+      const completed = this.futures.get(row.future).get(now - MIN);
+      if (!completed && row.state === 'OPEN') {
+        Object.assign(row, { state: 'UNRESOLVED', reason: 'Missing Futures Candle' });
+        continue;
+      }
+      position.step(now, { completed });
+      if (row.state === 'EXIT') {
+        const next = bars.get(now);
+        if (next?.v) position.settle(now, next.o);
+        else if (now === this.session.end) Object.assign(row, { state: 'UNRESOLVED', reason: 'Missing Exit Price' });
+      }
+    }
+    for (const signal of this.signals.get(now) || []) {
+      const position = new RadarEngine.Paper(signal);
+      const row = position.row;
+      Object.assign(row, { strike: signal.strike, expiry: signal.expiry, volume: signal.ratio,
+        close: signal.close, ema5: signal.ema5, ema13: signal.ema13, vwap: signal.vwap, body: signal.body,
+        setup: signal.setup, id: [signal.symbol, signal.side, now].join('-') });
+      const bars = this.options.get(signal.option);
+      const previous = bars?.get(now - MIN);
+      row.optionLots = previous?.v / signal.lot;
+      const next = bars?.get(now);
+      if (!previous || !next?.v) Object.assign(row, { state: 'REJECTED', reason: 'Missing Option Candle' });
+      else if (!WebStrategy.liquid(previous, row.lot)) Object.assign(row, { state: 'REJECTED', reason: 'Weak Option Candle' });
+      else if (Math.round(next.o * row.lot * 100) > Math.round(RadarPortfolio.totals(this.rows()).available * 100)) {
+        Object.assign(row, { state: 'REJECTED', reason: 'Insufficient Capital' });
+      } else {
+        position.fill(now, next.o, signal.close);
+        row.mark = row.entry;
+        row.markAt = now;
+      }
+      this.positions.push(position);
+    }
+  }
+
+  rows() {
+    return this.positions.map(position => position.row);
+  }
+
+  snapshot() {
+    return { now: this.now, end: this.session.end, trades: this.rows(), coverage: this.coverage };
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { Replay, scan, candles, loadDay };

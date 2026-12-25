@@ -74,6 +74,18 @@ summary { cursor: pointer; color: var(--accent); font-size: .87rem; font-weight:
 .trade-grid small, .trade-grid b { display: block; }
 .trade-grid b { font-weight: 600; }
 canvas { max-width: 100%; }
+.replay { margin-top: 18px; }
+.replay summary { font-size: 1.1rem; color: #172238; }
+.replay form, .replay .metrics { margin-top: 16px; }
+.replay label { color: var(--muted); font-size: .9rem; }
+.replay input { display: block; margin-top: 4px; }
+.replay .actions { margin-top: 16px; }
+.replay #replayClock { margin-right: auto; }
+.replay p { color: var(--muted); }
+.replay #replayStatus { color: #172238; font-weight: 600; }
+.replay .metrics > div { background: #f5f7fa; padding: 14px; }
+.replay .metrics > .total { background: #22294c; }
+.replay #replayTrades { margin-top: 16px; }
 @media (max-width: 1000px) {
   .metrics { grid-template-columns: repeat(2, 1fr); }
   .total { grid-column: 1 / -1; }

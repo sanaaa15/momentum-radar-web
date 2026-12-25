@@ -80,7 +80,9 @@
           this.onChart(key,market,stamp,now,quoteAt)
           const top=market.marketLevel?.bidAskQuote?.[0]
           if(!top){line.quotes.delete(key);continue}
+          const minute=market.marketOHLC?.ohlc?.find(b=>b.interval==='I1'&&b.ts+MIN<=Math.min(stamp,now))
           quotes.push([line,{type:'quote',key,bid:top.bidP,ask:top.askP,at:quoteAt,available:now,
+            volumeBar:minute?.ts,optionBar:minute&&{v:minute.vol,o:minute.open,h:minute.high,l:minute.low,c:minute.close},
             bidQty:Number.isSafeInteger(top.bidQ)?top.bidQ:null,askQty:Number.isSafeInteger(top.askQ)?top.askQ:null}])
           continue
         }

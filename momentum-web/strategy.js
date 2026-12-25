@@ -1,8 +1,8 @@
 // Only completed candles enter the rolling window. Each instrument has its own setup.
 class WebStrategy {
-  constructor(alerted) {
-    this.alerted = alerted;
+  constructor() {
     this.minutes = [];
+    this.extremes = [];
     this.wait = null;
   }
 
@@ -11,8 +11,18 @@ class WebStrategy {
     const base = prior.length === 3 ? prior.reduce((sum, bar) => sum + bar.volume, 0) / 3 : null;
     Object.assign(d, { baseline: base, baseline_bars: prior.length, ratio: base ? d.volume / base : null });
     const sign = Math.sign(d.ema5 - d.ema13);
+    const levels = this.extremes;
+    const edge = sign > 0 ? Math.max(...levels.map(bar => bar.high)) : Math.min(...levels.map(bar => bar.low));
+    d.breakout = levels.length === 10 && sign * (d.close - edge) >= .1 * d.atr;
+    levels.push({ high: d.high, low: d.low });
+    if (levels.length > 10) levels.shift();
     const breakout = prior.length === 3 && prior.every(bar => sign * (d.close - bar.close) > 0);
-    prior.push({ close: d.close, volume: d.volume, change: d.change });
+    const last = prior.at(-1);
+    d.aligned = last && sign * (d.ema5 - last.ema5) > 0 && sign * (d.ema13 - last.ema13) > 0;
+    d.momentum = sign * (d.close - prior[0]?.close) / d.atr;
+    d.retest = prior.slice(-2).some(bar => sign * bar.change <= -.25 * d.atr &&
+      sign * (bar.close - bar.ema13) > 0 && sign * (bar.close - bar.vwap) > 0);
+    prior.push({ close: d.close, volume: d.volume, change: d.change, ema5: d.ema5, ema13: d.ema13, vwap: d.vwap });
     if (prior.length > 3) prior.shift();
     const persistence = prior.filter(bar => sign * bar.change > 0).length;
     d.trend = breakout && persistence >= 2;
@@ -44,20 +54,23 @@ class WebStrategy {
     if (!(d.atr > 0) || d.baseline_bars < 3) return 'WARMUP';
     if (d.setup === 'WAIT') return 'WAIT_PULLBACK';
     if (!d.trend) return 'TREND';
+    if (!d.aligned || d.momentum < .75 || !d.breakout) return 'WEAK_TREND';
+    if (!d.retest && d.setup !== 'RECONFIRMED') return 'NO_RETEST';
     if (!(d.ratio >= 2)) return 'LOW_VOLUME';
     if (d.range + 1e-9 < 2 * tick) return 'SMALL_RANGE';
     const sign = Math.sign(d.ema5 - d.ema13);
     if (!(sign * (d.close - d.vwap) > 0)) return 'VWAP';
-    if (!(sign * d.change > 0 && sign * d.body >= 0.50 - 1e-10)) return 'ENTRY';
+    if (!(sign * d.change > 0 && sign * d.body >= 0.50 - 1e-10) || d.closeStrength < .8) return 'ENTRY';
     return sign > 0 ? 'CE' : 'PE';
   }
 
   accept(d) {
-    if (this.alerted.size >= 10 || this.alerted.has(d.symbol)) return false;
-    if (d.decision - Math.max(...this.alerted.values()) < 300000) return false;
-    if (d.ask * d.lot > 50000 || !(d.ask_qty >= d.lot && d.bid_qty >= d.lot)) return false;
-    this.alerted.set(d.symbol, d.decision);
-    return true;
+    return d.ask * d.lot <= 50000 && d.ask_qty >= d.lot && d.bid_qty >= d.lot &&
+      WebStrategy.liquid(d.optionBar, d.lot);
+  }
+
+  static liquid(bar, lot) {
+    return bar?.v >= 5 * lot && bar.c > bar.o && bar.c - bar.l >= .7 * (bar.h - bar.l);
   }
 }
 

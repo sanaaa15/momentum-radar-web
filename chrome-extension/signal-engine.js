@@ -108,7 +108,7 @@
       return {baseline:base,ratio:b.v/base,baseline_bars:0,baseline_kind:'opening',
         ema5:metrics.ema5,ema13:metrics.ema13,atr:metrics.atr,change:metrics.change}
     }
-    evaluate(b,now,trade,quotes,seed=false){
+    candidate(b,now,trade,seed=false){
       const d={symbol:this.symbol,future:this.future.key,bar:b.start,received:b.available,
         decision:now,close:b.c,volume:b.v,outcome:'REJECT'}
       const reject=(reason,reset=true)=>{
@@ -125,7 +125,11 @@
       if(!validBar(b))return reject('INVALID_BAR',false)
       this.last=now;this.expected=end
       Object.assign(d,this.ind.add(b),{delay_ms:now-end,trade_at:trade?.at??null,trade_available:trade?.available??null})
-      if(this.strategy)this.strategy.observe(d)
+      if(this.strategy){
+        d.high=b.h;d.low=b.l
+        d.closeStrength=d.range?((d.ema5>d.ema13?b.c-b.l:b.h-b.c)/d.range):0
+        this.strategy.observe(d)
+      }
       else if(d.bars<15)Object.assign(d,this.openingMetrics(b))
       if(seed)return reject('HISTORY_ONLY')
       if(now-end>BAR_AGE)return reject('LATE_BAR')
@@ -144,11 +148,24 @@
       d.end=this.session.end
       d.entry_until=entryUntil(this.session,option,now)
       if(now>=d.entry_until)return reject('EXPIRY_WINDOW')
-      const error=quoteError(quotes.get(option.key),option.key,now,d)
+      return {...d,outcome:'CANDIDATE'}
+    }
+    evaluate(b,now,trade,quotes,seed=false){
+      const d=this.candidate(b,now,trade,seed)
+      if(d.outcome!=='CANDIDATE')return d
+      const reject=reason=>{
+        this.run=null
+        return {...d,outcome:'REJECT',reason}
+      }
+      const error=quoteError(quotes.get(d.option),d.option,now,d)
       if(error)return reject(error)
-      if(this.run===side)return {...d,outcome:'SUPPRESSED',reason:'SAME_RUN'}
-      if(this.strategy&&!this.strategy.accept(d))return reject('SIGNAL_LIMIT')
-      this.run=side
+      if(this.strategy){
+        const quote=quotes.get(d.option)
+        d.optionBar=quote.volumeBar===d.bar?quote.optionBar:null
+      }
+      if(this.run===d.side)return {...d,outcome:'SUPPRESSED',reason:'SAME_RUN'}
+      if(this.strategy&&!this.strategy.accept(d))return reject('OPTION_LIQUIDITY')
+      this.run=d.side
       return {...d,outcome:'ALERT',reason:'QUALIFIED'}
     }
   }
@@ -161,6 +178,15 @@
       this.row.state='PENDING'
       this.last=this.request=signal.decision
       this.lastExitBar=-1
+    }
+    fill(now,price,underlying){
+      const r=this.row
+      Object.assign(r,{state:'OPEN',entry:price,filled:now,underlying,
+        stop:underlying-this.sign*1.5*r.atr,target:underlying+this.sign*3*r.atr})
+    }
+    settle(now,price){
+      const r=this.row
+      Object.assign(r,{state:'CLOSED',exit:price,exited:now,net:Math.round((price-r.entry)*r.lot*100)/100})
     }
     step(now,{quote,trade,completed}={}){
       const r=this.row
@@ -190,11 +216,10 @@
         if(!finite(quote.ask)||quote.ask<=0)return null
         if(!freshTrade(trade,r.future,now)||!finite(r.atr)||r.atr<=0){
           Object.assign(r,{state:'REJECTED',reason:'NO_FILL_REFERENCE'})
-        }else Object.assign(r,{state:'OPEN',entry:quote.ask,filled:now,underlying:trade.price,
-          stop:trade.price-this.sign*1.5*r.atr,target:trade.price+this.sign*3*r.atr})
+        }else this.fill(now,quote.ask,trade.price)
       }else{
         if(!finite(quote.bid)||quote.bid<=0)return null
-        Object.assign(r,{state:'CLOSED',exit:quote.bid,exited:now,net:Math.round((quote.bid-r.entry)*r.lot*100)/100})
+        this.settle(now,quote.bid)
       }
       return {...r}
     }

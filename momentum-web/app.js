@@ -12,6 +12,7 @@ const requests = new Map();
 const message = value => { get('message').textContent = value; };
 const signed = value => (value > 0 ? '+' : value < 0 ? '−' : '') + money(Math.abs(value));
 const clock = value => value ? time.format(value) : '—';
+let replayToken, replayWorker;
 const accountKey = 'paper-' + day();
 let scanner, savedToken, requestId = 0, connected = false, lastSave = 0, timer;
 const notificationRegistration = 'serviceWorker' in navigator
@@ -31,9 +32,9 @@ function notify(title, body, id) {
   const path = id ? './#' + encodeURIComponent(id) : './';
   notificationRegistration.then(registration => {
     if (registration?.active) return registration.showNotification(title, {
-      body, tag: id || 'radar-test', icon: './radar128.png', data: { path }
+      body, tag: id, icon: './radar128.png', data: { path }
     });
-    const banner = new Notification(title, { body, tag: id || 'radar-test', icon: './radar128.png' });
+    const banner = new Notification(title, { body, tag: id, icon: './radar128.png' });
     banner.onclick = () => { window.focus(); showSignal(new URL(path, location.href).hash); banner.close(); };
   }).catch(() => { get('message').textContent = 'Desktop alert could not be displayed.'; });
 }
@@ -87,37 +88,45 @@ function renderTotals() {
   const all = [...trades.values()];
   const summary = RadarPortfolio.totals(all);
   for (const name of ['total', 'booked', 'floating']) paint(name, summary[name]);
-  get('return').textContent = (100 * summary.total / summary.capital).toFixed(2) + '% today';
+  get('return').textContent = (100 * summary.total / summary.capital).toFixed(2) + '% Today';
   get('available').textContent = money(summary.available);
-  get('invested').textContent = money(summary.invested) + ' invested';
-  get('closed').textContent = all.filter(r => r.state === 'CLOSED').length + ' closed';
-  get('open').textContent = all.filter(r => r.filled && r.state !== 'CLOSED').length + ' open';
-  get('tradeCount').textContent = all.length + ' trades';
+  get('invested').textContent = money(summary.invested) + ' Invested';
+  get('closed').textContent = all.filter(r => r.state === 'CLOSED').length + ' Closed';
+  get('open').textContent = all.filter(r => r.filled && r.state !== 'CLOSED').length + ' Open';
+  get('tradeCount').textContent = all.length + ' Trades';
   get('tradeEmpty').hidden = !!all.length;
 }
 
-function renderTrade(r) {
-  const id = 'trade-' + r.id;
+function renderTrade(r, replay = false) {
+  const id = (replay ? 'replay-' : 'trade-') + r.id;
   const item = get(id) || element('article');
   const opened = r.filled && r.state !== 'CLOSED';
   const pnl = opened ? (r.mark - r.entry) * r.lot : r.net;
-  const labels = { PENDING: 'Waiting for ask', OPEN: 'Open', EXIT: 'Waiting for bid',
+  const labels = { PENDING: 'Waiting for Ask', OPEN: 'Open', EXIT: 'Waiting for Bid',
     CLOSED: 'Closed', REJECTED: 'Skipped', UNRESOLVED: 'Unresolved' };
   if (!item.id) {
     item.id = id;
-    get('trades').prepend(item);
+    get(replay ? 'replayTrades' : 'trades').prepend(item);
     const header = element('header', null, item);
     element('span', r.side === 'CE' ? 'CALL' : 'PUT', header, 'direction ' + (r.side === 'CE' ? 'call' : 'put'));
     element('h3', r.symbol + ' · ' + r.strike + ' ' + r.side, header);
     element('strong', null, header);
     const grid = element('div', null, item, 'trade-grid');
-    for (const label of ['Taken · IST', 'Exited · IST', 'Quantity', 'Entry', 'Exit', 'Last bid']) {
+    for (const label of ['Taken · IST', 'Exited · IST', 'Quantity', 'Entry', 'Exit', replay ? 'Last Price' : 'Last Bid']) {
       const cell = element('div', null, grid);
       element('small', label, cell);
       element('b', null, cell);
     }
     element('p', null, item, 'muted');
-    const button = element('button', 'Close paper trade', item, 'secondary');
+    if (replay) {
+      const details = element('details', null, item);
+      element('summary', 'Signal Details', details);
+      element('p', 'Futures Close ' + money(r.close) + ' · VWAP ' + money(r.vwap) +
+        ' · EMA 5 ' + money(r.ema5) + ' · EMA 13 ' + money(r.ema13) + ' · ATR ' + money(r.atr), details);
+      element('p', 'Candle Body ' + Math.round(Math.abs(r.body) * 100) + '% · Option Volume ' +
+        (Number.isFinite(r.optionLots) ? r.optionLots.toFixed(1) + ' Lots' : 'Unavailable'), details);
+    }
+    const button = element('button', 'Close Paper Trade', item, 'secondary');
     button.onclick = () => scanner?.postMessage({ type: 'close', id: r.id });
   }
   const profit = item.querySelector('strong');
@@ -125,14 +134,17 @@ function renderTrade(r) {
   profit.className = pnl > 0 ? 'positive' : pnl < 0 ? 'negative' : '';
   const values = [clock(r.filled), clock(r.exited), r.lot, money(r.entry), money(r.exit), opened ? money(r.mark) : '—'];
   item.querySelectorAll('b').forEach((node, i) => { node.textContent = values[i]; });
-  const reasons = { STOP: 'ATR stop', TARGET: 'ATR target', EOD: 'Session close', MANUAL: 'Manual close',
-    NO_ENTRY_ASK: 'No fresh ask', NO_EXIT_BID: 'No fresh bid', NO_EXIT_BAR: 'Feed interrupted' };
+  const reasons = { STOP: 'ATR Stop', TARGET: 'ATR Target', EOD: 'Session Close', MANUAL: 'Manual Close',
+    NO_ENTRY_ASK: 'No Fresh Ask', NO_EXIT_BID: 'No Fresh Bid', NO_EXIT_BAR: 'Feed Interrupted' };
   const info = [labels[r.state], reasons[r.reason] || r.reason, 'Expiry ' + r.expiry];
-  if (opened) info.push('Bid at ' + clock(r.markAt), 'Futures stop ' + money(r.stop), 'Target ' + money(r.target));
-  if (opened && !connected) info.push('Prices paused');
-  if (r.warned && opened) info.push('5% premium drop');
+  if (replay) info.push('Signal ' + clock(r.decision), r.volume.toFixed(2) + '× RVOL',
+    r.setup === 'RECONFIRMED' ? 'Pullback Confirmed' : 'Retest Breakout');
+  if (r.filled) info.push('Futures Entry ' + money(r.underlying), 'Stop ' + money(r.stop), 'Target ' + money(r.target));
+  if (opened) info.push((replay ? 'Price at ' : 'Bid at ') + clock(r.markAt));
+  if (opened && !connected && !replay) info.push('Prices Paused');
+  if (r.warned && opened) info.push('5% Premium Drop');
   item.querySelector('p').textContent = info.filter(Boolean).join(' · ');
-  item.querySelector('button').hidden = r.state !== 'OPEN' || !connected;
+  item.querySelector('button').hidden = replay || r.state !== 'OPEN' || !connected;
 }
 
 function refreshButtons() {
@@ -140,56 +152,52 @@ function refreshButtons() {
     const row = rows.get(id);
     const expired = Date.now() >= row.at + 60000;
     button.disabled = !connected || expired || trades.has(id);
-    button.textContent = trades.has(id) ? 'In trade log' : expired ? 'Entry expired' : 'Take paper trade';
+    button.textContent = trades.has(id) ? 'In Trade Log' : expired ? 'Entry Expired' : 'Take Paper Trade';
   }
 }
 
-function addSignal(row, test = false) {
+function addSignal(row) {
   const id = idOf(row);
   const quote = row.analysis;
   const item = element('article');
   item.id = id;
   const header = element('header', null, item);
-  element('span', test ? 'TEST CALL' : row.side, header, 'direction ' + row.side.toLowerCase());
+  element('span', row.side, header, 'direction ' + row.side.toLowerCase());
   element('h3', row.symbol + ' · ' + quote.strike + ' ' + (row.side === 'CALL' ? 'CE' : 'PE'), header);
   element('time', clock(row.at) + ' IST', header);
   element('p', 'Ask ' + money(quote.ask) + ' · Bid ' + money(quote.bid) + ' · ' + row.volume + '× RVOL', item);
-  if (test) {
-    element('p', 'Sample notification', item, 'muted');
-  } else {
-    element('p', 'Expiry ' + quote.expiry + ' · ' + quote.lot + ' units · ' + money(quote.ask * quote.lot) + ' per lot', item, 'muted');
-    const action = element('div', null, item, 'actions');
-    const take = element('button', 'Take paper trade', action);
-    buttons.set(id, take);
-    take.onclick = () => {
-      take.disabled = true;
-      scanner?.postMessage({ type: 'take', id });
-    };
-    const details = element('details', null, item);
-    element('summary', 'Signal details and chart', details);
-    element('p', 'Futures ' + money(quote.close) + ' · VWAP ' + money(quote.vwap) +
-      ' · EMA 5 ' + money(quote.ema5) + ' · EMA 13 ' + money(quote.ema13) + ' · ATR ' + money(quote.atr), details);
-    element('p', 'Bid / ask size ' + (quote.depthRatio?.toFixed(2) ?? '—') + '× · Spread ' +
-      (quote.spread * 100).toFixed(2) + '% · 1-minute body ' + Math.round(Math.abs(quote.body) * 100) + '%', details);
-    const actions = element('div', null, details, 'actions');
-    const chart = element('button', 'Load Upstox chart', actions, 'secondary');
-    const output = element('div', null, details);
-    const contract = { option: quote.option, strike: quote.strike, expiry: quote.expiry, side: row.side === 'CALL' ? 'CE' : 'PE' };
-    chart.onclick = () => {
-      if (!scanner) { output.textContent = 'Connect to load the chart.'; return; }
-      const request = ++requestId;
-      output.textContent = 'Loading…';
-      requests.set(request, result => {
-        output.replaceChildren();
-        if (result.error) element('p', result.error, output);
-        else drawChart(output, result.prices);
-      });
-      scanner.postMessage({ type: 'chart', id: request, contract });
-    };
-  }
+  element('p', 'Expiry ' + quote.expiry + ' · ' + quote.lot + ' units · ' + money(quote.ask * quote.lot) + ' per lot', item, 'muted');
+  const action = element('div', null, item, 'actions');
+  const take = element('button', 'Take Paper Trade', action);
+  buttons.set(id, take);
+  take.onclick = () => {
+    take.disabled = true;
+    scanner?.postMessage({ type: 'take', id });
+  };
+  const details = element('details', null, item);
+  element('summary', 'Signal Details and Chart', details);
+  element('p', 'Futures ' + money(quote.close) + ' · VWAP ' + money(quote.vwap) +
+    ' · EMA 5 ' + money(quote.ema5) + ' · EMA 13 ' + money(quote.ema13) + ' · ATR ' + money(quote.atr), details);
+  element('p', 'Bid / Ask Size ' + (quote.depthRatio?.toFixed(2) ?? '—') + '× · Spread ' +
+    (quote.spread * 100).toFixed(2) + '% · 1-Minute Body ' + Math.round(Math.abs(quote.body) * 100) + '%', details);
+  const actions = element('div', null, details, 'actions');
+  const chart = element('button', 'Load Upstox Chart', actions, 'secondary');
+  const output = element('div', null, details);
+  const contract = { option: quote.option, strike: quote.strike, expiry: quote.expiry, side: row.side === 'CALL' ? 'CE' : 'PE' };
+  chart.onclick = () => {
+    if (!scanner) { output.textContent = 'Connect to load the chart.'; return; }
+    const request = ++requestId;
+    output.textContent = 'Loading…';
+    requests.set(request, result => {
+      output.replaceChildren();
+      if (result.error) element('p', result.error, output);
+      else drawChart(output, result.prices);
+    });
+    scanner.postMessage({ type: 'chart', id: request, contract });
+  };
   get('signals').prepend(item);
   get('empty').hidden = true;
-  get('count').textContent = rows.size + ' / 10';
+  get('count').textContent = rows.size;
   refreshButtons();
 }
 
@@ -230,7 +238,7 @@ function receive({ data }) {
     for (const trade of trades.values()) renderTrade(trade);
   }
   get('status').classList.toggle('live', live);
-  get('status').textContent = status === 'Market closed' ? 'Connected · Market closed' : status;
+  get('status').textContent = status === 'Market closed' ? 'Connected · Market Closed' : status.replace(/\b\w/g, letter => letter.toUpperCase());
   if (status === 'Token rejected') {
     stop();
     if (savedToken) get('resume').hidden = true;
@@ -262,6 +270,8 @@ function receive({ data }) {
 }
 
 function stop() {
+  replayToken = null;
+  clearReplay();
   scanner?.terminate();
   scanner = null;
   connected = false;
@@ -279,11 +289,16 @@ function start(token, remember = false) {
   stop();
   get('connect').hidden = get('resume').hidden = true;
   get('disconnect').hidden = false;
-  get('status').textContent = 'Checking token';
+  get('status').textContent = 'Checking Token';
   message('Connecting directly to Upstox…');
   scanner = new Worker('./scanner.js');
   scanner.onmessage = event => {
-    if (remember && ['Loading instruments', 'Scanning', 'Pre-market', 'Market closed', 'Waiting for fresh data'].includes(event.data.status)) {
+    const authorized = ['Loading instruments', 'Scanning', 'Pre-market', 'Market closed', 'Waiting for fresh data'].includes(event.data.status);
+    if (authorized && !replayToken) {
+      replayToken = token;
+      get('replayStatus').textContent = 'Select a recent session using currently listed contracts.';
+    }
+    if (remember && authorized) {
       remember = false;
       RadarStorage.rememberToken(token).then(() => {
         savedToken = token;
@@ -294,7 +309,7 @@ function start(token, remember = false) {
   };
   scanner.onerror = () => {
     stop();
-    get('status').textContent = 'Scanner unavailable';
+    get('status').textContent = 'Scanner Unavailable';
     message('Reload the page to load the latest scanner.');
   };
   scanner.postMessage({ type: 'connect', token, alerts: [...rows.values()], trades: [...trades.values()] });
@@ -320,21 +335,21 @@ get('forget').onclick = async () => {
     get('message').textContent = 'Could not remove the saved token.';
   }
 };
+function updateNotifications() {
+  const granted = 'Notification' in window && Notification.permission === 'granted';
+  get('notifications').textContent = granted ? 'Desktop Alerts On' : 'Enable Desktop Alerts';
+  get('notifications').disabled = granted;
+}
+updateNotifications();
+window.addEventListener('focus', updateNotifications);
 get('notifications').onclick = async () => {
   if (!('Notification' in window)) {
     get('message').textContent = 'Desktop alerts require a supported browser and HTTPS.';
     return;
   }
   const permission = await Notification.requestPermission();
-  get('message').textContent = permission === 'granted' ? 'Desktop alerts enabled.' : 'Allow notifications in your browser’s site settings.';
-};
-get('test').onclick = () => {
-  const row = { symbol: 'DEMO', side: 'CALL', at: Date.now(), volume: 5.4,
-    analysis: { strike: 100, expiry: day(), bid: 9.95, ask: 10, bidSize: 300, askSize: 200, depthRatio: 1.5 } };
-  get('signals').querySelector('[id^="DEMO-"]')?.remove();
-  addSignal(row, true);
-  notify('TEST CALL · DEMO 100', 'Sample notification | No live signal', idOf(row));
-  if (!('Notification' in window) || Notification.permission !== 'granted') get('message').textContent = 'Use Enable desktop alerts to test the desktop banner.';
+  updateNotifications();
+  get('message').textContent = permission === 'granted' ? 'Desktop alerts enabled. Keep this tab open to receive alerts while using other apps.' : 'Allow notifications in your browser’s site settings.';
 };
 navigator.serviceWorker?.addEventListener('message', ({ data }) => {
   if (data.type === 'show-signal') showSignal(data.hash);
@@ -344,7 +359,7 @@ navigator.serviceWorker?.addEventListener('message', ({ data }) => {
 get('date').textContent = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Kolkata', dateStyle: 'long'
 }).format(Date.now()) + ' · IST';
-get('count').textContent = '0 / 10';
+get('count').textContent = '0';
 renderTotals();
 const submit = get('connect').querySelector('button');
 submit.disabled = true;
@@ -383,3 +398,81 @@ setInterval(async () => {
 }, 60000);
 
 
+
+
+get('replayDate').max = RadarMarket.addDays(day(), -1);
+get('replayDate').value = get('replayDate').max;
+function clearReplay() {
+  replayWorker?.terminate();
+  replayWorker = null;
+  get('playback').hidden = get('cancelReplay').hidden = true;
+  get('replayTrades').replaceChildren();
+  get('replayTotals').replaceChildren();
+  get('loadDay').disabled = get('replayDate').disabled = false;
+  get('replayStatus').textContent = replayToken ? 'Select a recent session using currently listed contracts.' :
+    'Connect Upstox to replay a recent trading day.';
+}
+
+function renderReplay(data) {
+  const { now, end, playing, trades, coverage } = data;
+  const done = now === end;
+  get('playback').hidden = false;
+  get('play').textContent = playing ? 'Pause' : 'Play';
+  get('play').disabled = get('finish').disabled = done;
+  get('step').disabled = playing || done;
+  get('replayStatus').textContent = done ? 'Replay Complete' : playing ? 'Playing' : 'Paused';
+  get('replayClock').textContent = clock(now) + ' IST';
+  const closed = trades.filter(r => r.state === 'CLOSED');
+  const wins = closed.filter(r => r.net > 0).length;
+  const losses = closed.filter(r => r.net < 0).length;
+  const skipped = trades.filter(r => r.state === 'REJECTED').length;
+  const unresolved = trades.filter(r => r.state === 'UNRESOLVED').length;
+  const summary = RadarPortfolio.totals(trades);
+  const values = [
+    ['Estimated P&L', signed(summary.total)], ['Available Cash', money(summary.available)],
+    ['Closed Trades', closed.length], ['Wins / Losses', wins + ' / ' + losses], ['Skipped', skipped]
+  ];
+  const metrics = get('replayTotals');
+  if (!metrics.children.length) {
+    for (const [label] of values) {
+      const cell = element('div', null, metrics, label === 'Estimated P&L' ? 'total' : '');
+      element('span', label, cell);
+      element('strong', null, cell);
+    }
+  }
+  values.forEach(([, value], i) => { metrics.children[i].lastChild.textContent = value; });
+  get('coverage').textContent = coverage.complete + ' of ' + coverage.instruments + ' futures with full sessions · ' +
+    coverage.options + ' of ' + coverage.requested + ' option contracts available · ' +
+    unresolved + ' unresolved trades';
+  for (const trade of trades) renderTrade(trade, true);
+}
+
+get('replayForm').onsubmit = event => {
+  event.preventDefault();
+  if (!replayToken) {
+    get('replayStatus').textContent = 'Connect Upstox first.';
+    return;
+  }
+  clearReplay();
+  get('cancelReplay').hidden = false;
+  get('loadDay').disabled = get('replayDate').disabled = true;
+  get('replayStatus').textContent = 'Checking market hours…';
+  replayWorker = new Worker('./replay-worker.js');
+  replayWorker.onmessage = ({ data }) => {
+    if (data.type === 'progress') get('replayStatus').textContent = 'Loading ' + data.label + ' · ' + data.count + ' / ' + data.total;
+    if (data.type === 'frame') renderReplay(data);
+    if (data.type === 'error') {
+      clearReplay();
+      get('replayStatus').textContent = data.message;
+    }
+  };
+  replayWorker.onerror = () => {
+    clearReplay();
+    get('replayStatus').textContent = 'Could not start replay. Reload this page.';
+  };
+  replayWorker.postMessage({ type: 'load', token: replayToken, day: get('replayDate').value });
+};
+get('cancelReplay').onclick = clearReplay;
+get('play').onclick = () => replayWorker.postMessage({ type: get('play').textContent === 'Pause' ? 'pause' : 'play' });
+get('step').onclick = () => replayWorker.postMessage({ type: 'step' });
+get('finish').onclick = () => replayWorker.postMessage({ type: 'finish' });

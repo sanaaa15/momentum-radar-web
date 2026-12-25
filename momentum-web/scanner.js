@@ -1,6 +1,6 @@
 importScripts('market-api.js', 'feed-codec.js', 'signal-engine.js', 'browser-scanner.js', 'strategy.js', 'portfolio.js');
 
-let scanner, credentials, book, alerted;
+let scanner, credentials, book;
 let reconnectAt = 0;
 const send = data => postMessage(data);
 
@@ -14,7 +14,7 @@ function connect(token) {
       if (row.state) send({ type: 'trade', row });
     },
     taken: () => ({}),
-    strategy: () => new WebStrategy(alerted),
+    strategy: () => new WebStrategy(),
     onReady: engine => book.attach(engine, Date.now()),
     paper: false,
     morningBrief: false,
@@ -38,7 +38,6 @@ setInterval(() => {
 
 onmessage = async ({ data }) => {
   if (data.type === 'connect') {
-    alerted = new Map(data.alerts.map(row => [row.symbol, row.at]));
     book = new RadarPortfolio.Portfolio(data.trades, send);
     connect(data.token);
   }

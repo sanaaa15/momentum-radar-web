@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Momentum Radar · Paper trading</title>
+  <title>Momentum Radar · Paper Trading</title>
   <link rel="icon" href="radar32.png">
   <link rel="stylesheet" href="style.css">
   <script src="browser-storage.js" defer></script>
@@ -16,10 +16,9 @@
   <header class="bar">
     <div class="wrap top">
       <img src="radar32.png" width="32" height="32" alt=""><h1>Momentum Radar</h1>
-      <span id="status" role="status">Demo mode</span>
-      <button id="notifications" class="secondary">Enable desktop alerts</button>
-      <button id="test" class="secondary">Test alert</button>
-      <button id="update" hidden>Load update</button>
+      <span id="status" role="status">Disconnected</span>
+      <button id="notifications" class="secondary">Enable Desktop Alerts</button>
+      <button id="update" hidden>Load Update</button>
     </div>
   </header>
   <main class="wrap">
@@ -27,42 +26,63 @@
       <form id="connect">
         <div class="field">
           <label for="token">Upstox Analytics Token</label>
-          <input id="token" type="password" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="Paste your token" required>
+          <input id="token" type="password" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="Paste Your Token" required>
         </div>
-        <label class="check"><input id="remember" type="checkbox"> Remember on this device</label>
+        <label class="check"><input id="remember" type="checkbox"> Remember on This Device</label>
         <button type="submit">Connect Upstox</button>
       </form>
       <div class="actions">
         <button id="resume" class="secondary" hidden>Reconnect</button>
         <button id="disconnect" class="secondary" hidden>Disconnect</button>
-        <button id="forget" class="secondary" hidden>Forget saved token</button>
+        <button id="forget" class="secondary" hidden>Forget Saved Token</button>
       </div>
       <p id="message" role="status"></p>
     </section>
     <div class="heading">
-      <h2>Paper portfolio</h2>
+      <h2>Paper Portfolio</h2>
       <time id="date"></time>
     </div>
     <section class="metrics" aria-label="Daily paper account">
       <div class="total"><span>Total P&amp;L</span><strong id="total"></strong><small id="return"></small></div>
-      <div><span>Starting capital</span><strong>₹50,000</strong><small>Resets daily</small></div>
-      <div><span>Available cash</span><strong id="available"></strong><small id="invested"></small></div>
+      <div><span>Starting Capital</span><strong>₹50,000</strong><small>Resets Daily</small></div>
+      <div><span>Available Cash</span><strong id="available"></strong><small id="invested"></small></div>
       <div><span>Realised P&amp;L</span><strong id="booked"></strong><small id="closed"></small></div>
       <div><span>Open P&amp;L</span><strong id="floating"></strong><small id="open"></small></div>
     </section>
+    <details class="panel replay">
+      <summary>Historical Replay</summary>
+      <form id="replayForm">
+        <label>Trading Date<input id="replayDate" type="date" required></label>
+        <button id="loadDay">Load Day</button>
+        <button type="button" id="cancelReplay" class="secondary" hidden>Clear Replay</button>
+      </form>
+      <p>Each replay starts with ₹50,000 and automatically takes one lot per qualifying setup when cash permits. Fills use the next option candle’s open. Historical candles lack live spreads and order book depth. Results exclude fees and taxes.</p>
+      <p id="replayStatus" role="status">Connect Upstox to replay a recent trading day.</p>
+      <div id="playback" hidden>
+        <div class="actions">
+          <strong id="replayClock"></strong>
+          <button id="play">Play</button>
+          <button id="step" class="secondary">Next Minute</button>
+          <button id="finish" class="secondary">Run to Close</button>
+        </div>
+        <div id="replayTotals" class="metrics"></div>
+        <p id="coverage"></p>
+        <div id="replayTrades"></div>
+      </div>
+    </details>
     <div class="dashboard">
       <section class="panel ledger" aria-labelledby="trades-title">
-        <div class="heading"><h2 id="trades-title">Today’s trades</h2><small id="tradeCount"></small></div>
-        <p id="tradeEmpty" class="empty">Choose <b>Take paper trade</b> on a live alert to simulate one lot.</p>
+        <div class="heading"><h2 id="trades-title">Today’s Trades</h2><small id="tradeCount"></small></div>
+        <p id="tradeEmpty" class="empty">Choose <b>Take Paper Trade</b> on a live alert to simulate one lot.</p>
         <div id="trades"></div>
         <details class="rules">
-          <summary>How entries and exits work</summary>
+          <summary>How Entries and Exits Work</summary>
           <p>Entries use the next eligible ask. Open P&amp;L uses the latest bid. Exits use the next eligible bid after a manual close, a futures candle closing at the 1.5 ATR stop or 3 ATR target, or 15 minutes before market close.</p>
           <p>A 5% premium drop triggers a warning. P&amp;L excludes fees and taxes. Keep the tab open and your computer awake for live prices and alerts.</p>
         </details>
       </section>
       <section class="panel alerts" aria-labelledby="signals-title">
-        <div class="heading"><h2 id="signals-title">Live alerts</h2><small id="count"></small></div>
+        <div class="heading"><h2 id="signals-title">Live Alerts</h2><small id="count"></small></div>
         <p id="empty" class="empty">Connect Upstox to receive CALL and PUT alerts.</p>
         <div id="signals"></div>
       </section>
