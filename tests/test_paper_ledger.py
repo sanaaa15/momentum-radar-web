@@ -24,6 +24,14 @@ class PaperLedgerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_fill(Ledger(D("100")), Fill("SELL", 1, D("50"), D("0")))
 
+    def test_fractional_cost_basis_leaves_no_residual_after_final_sale(self):
+        ledger = apply_fill(Ledger(D("100")), Fill("BUY", 3, D("10"), D("1")))
+        for _ in range(3):
+            ledger = apply_fill(ledger, Fill("SELL", 1, D("12"), D("0")))
+        self.assertEqual(ledger.position, Position())
+        self.assertEqual(ledger.cash, D("105"))
+        self.assertEqual(ledger.realized_pnl, D("5"))
+
     def test_invalid_fill_does_not_change_immutable_ledger(self):
         ledger = Ledger(D("100"))
         with self.assertRaises(ValueError):

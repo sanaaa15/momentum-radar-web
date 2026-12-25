@@ -125,3 +125,57 @@ class NotificationDelivery(Base):
     next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PaperAccount(Base):
+    __tablename__ = "paper_accounts"
+    __table_args__ = (
+        UniqueConstraint("id", "user_id", name="uq_paper_account_id_user"),
+        CheckConstraint("cash >= 0 AND starting_capital > 0", name="ck_paper_account_cash"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    starting_capital: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    cash: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PaperTrade(Base):
+    __tablename__ = "paper_trades"
+    __table_args__ = (
+        ForeignKeyConstraint(["account_id", "user_id"], ["paper_accounts.id", "paper_accounts.user_id"], ondelete="RESTRICT"),
+        ForeignKeyConstraint(["alert_id", "user_id"], ["alerts.id", "alerts.user_id"], ondelete="RESTRICT"),
+        UniqueConstraint("id", "account_id", name="uq_paper_trade_id_account"),
+        CheckConstraint("quantity >= 0 AND cost_basis >= 0", name="ck_paper_trade_position"),
+        CheckConstraint("status IN ('pending', 'open', 'closed', 'rejected')", name="ck_paper_trade_status"),
+        Index("ix_paper_trade_account_status", "account_id", "status"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    alert_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    instrument_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    cost_basis: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False, server_default="0")
+    realized_pnl: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PaperFill(Base):
+    __tablename__ = "paper_fills"
+    __table_args__ = (
+        ForeignKeyConstraint(["trade_id", "account_id"], ["paper_trades.id", "paper_trades.account_id"], ondelete="RESTRICT"),
+        UniqueConstraint("account_id", "event_id", name="uq_paper_fill_account_event"),
+        CheckConstraint("side IN ('BUY', 'SELL')", name="ck_paper_fill_side"),
+        CheckConstraint("quantity > 0 AND price > 0 AND fees >= 0", name="ck_paper_fill_values"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    trade_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    event_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    fees: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    filled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

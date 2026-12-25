@@ -1,7 +1,7 @@
 """Pure paper-fill accounting. No broker calls or order placement."""
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_EVEN
 from typing import Literal
 
 
@@ -59,7 +59,8 @@ def apply_fill(ledger: Ledger, fill: Fill) -> Ledger:
         raise ValueError("Insufficient cash for sale fees")
     # A full sale consumes all remaining basis, avoiding residual rounding.
     basis = (position.cost_basis if fill.quantity == position.quantity else
-             position.cost_basis * fill.quantity / position.quantity)
+             (position.cost_basis * fill.quantity / position.quantity).quantize(
+                 Decimal("0.0001"), rounding=ROUND_HALF_EVEN))
     remaining = Position(position.quantity - fill.quantity, position.cost_basis - basis)
     return Ledger(ledger.cash + proceeds, remaining,
                   ledger.realized_pnl + proceeds - basis)

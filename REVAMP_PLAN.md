@@ -44,7 +44,7 @@ it is not connected to a running API or the existing scanner.
 
 The current migrations create `users`, `strategy_configs`, `alerts`,
 `alert_snapshots`, `alert_actions`, `notification_subscriptions`, and
-`notification_deliveries`; these are not the complete PRD schema
+`notification_deliveries`, plus paper accounts, trades and fills; these are not the complete PRD schema
 and are not connected to authentication or the web app. Snapshot updates and
 deletes are blocked at the database level. Alerts and their snapshots are
 created in one caller-owned transaction. Alert access must be scoped to the
@@ -65,9 +65,11 @@ upgrade, downgrade and constraints using SQLite and compile PostgreSQL SQL;
 they do not replace a test against a real PostgreSQL server. No existing browser
 data is migrated by this revision.
 
-`backend/paper_ledger.py` is a pure accounting component, not an execution
-engine or a persistent paper account. It consumes already-simulated fills with
-explicit fees; market freshness, liquidity and fee schedules remain unimplemented.
+`backend/paper_ledger.py` and `backend/paper_store.py` account for and persist
+already-simulated fills with explicit fees and idempotent event identifiers.
+They are not an execution engine: market freshness, liquidity, scheduling,
+slippage and fee schedules remain unimplemented. Database locking has not been
+verified against PostgreSQL.
 
 ## Historical replay execution correction
 
