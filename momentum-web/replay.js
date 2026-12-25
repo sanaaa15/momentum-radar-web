@@ -32,9 +32,12 @@ function scan(info, session, bars) {
 
 async function loadDay(api, day, progress) {
   const calendar = new Calendar(api);
+  progress('Market Hours');
   const session = await calendar.session(day);
   if (!session) throw Error('No NFO session on this date.');
-  const master = await api.master();
+  progress('NSE Contract List');
+  const master = await api.webMaster();
+  progress('Contract Expiries');
   const lines = await universe(master, day, calendar);
   if (!lines.length) throw Error('No matching contracts in the current Upstox instrument list.');
   const futures = new Map(), options = new Map(), signals = [];
@@ -47,7 +50,10 @@ async function loadDay(api, day, progress) {
       while (queue.length) {
         const key = queue.shift();
         try {
-          const raw = await api.history(key, 'minutes', day, day);
+          const raw = await api.history(key, 'minutes', day, day).catch(error => {
+            if (error.status && error.status < 500) throw error;
+            return api.history(key, 'minutes', day, day);
+          });
           dest.set(key, candles(raw, key, day, session));
         } catch (error) {
           if ([401, 403, 429].includes(error.status)) throw error;

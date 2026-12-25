@@ -13,14 +13,17 @@ function advance(count) {
 
 onmessage = async ({ data }) => {
   if (data.type === 'load') {
+    let stage = 'Market Hours';
     try {
-      replay = await loadDay(new RadarMarket.UpstoxApi(data.token), data.day,
-        (label, count, total) => postMessage({ type: 'progress', label, count, total }));
+      replay = await loadDay(new RadarMarket.UpstoxApi(data.token), data.day, (label, count, total) => {
+        stage = label;
+        postMessage({ type: 'progress', label, count, total });
+      });
       advance(0);
     } catch (err) {
       const message = err.status === 429 ? 'Upstox rate limit reached. Try again later.' :
         [401, 403].includes(err.status) ? 'Upstox denied historical access. Check your token.' :
-        err.message.startsWith('No ') ? err.message : 'Unable to load historical data. Check your connection.';
+        err.message?.startsWith('No ') ? err.message : 'Could not load ' + stage + ' from Upstox. Try Load Day again.';
       postMessage({ type: 'error', message });
     }
     return;

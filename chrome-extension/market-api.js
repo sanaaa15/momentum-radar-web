@@ -40,10 +40,12 @@
       if(url.protocol!=='wss:'||!url.hostname.endsWith('.upstox.com')||url.username||url.password)throw new BrokerError()
       return url.href
     }
-    async master(){
-      const response=await this.fetcher('https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz',{
+    async master(fallback=false){
+      const url=fallback?'/api/instruments':'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz'
+      const response=await this.fetcher(url,{
         credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)})
       if(!response.ok)throw new BrokerError(response.status)
+      if(fallback&&response.headers.get('content-type')?.includes('text/html'))throw new BrokerError()
       const raw=new Uint8Array(await response.arrayBuffer())
       if(raw.length>40*1024*1024)throw new BrokerError()
       const text=raw[0]===0x1f&&raw[1]===0x8b?
@@ -52,6 +54,10 @@
       const records=JSON.parse(text)
       if(!Array.isArray(records)||!records.length)throw new BrokerError()
       return records
+    }
+    async webMaster(){
+      try{return await this.master()}
+      catch{return this.master(true)}
     }
     calendar(day){return this.get('v2/market/timings/'+day)}
     intraday(key){return this.get('v3/historical-candle/intraday/'+keyPath(key)+'/minutes/1').then(d=>d.candles)}

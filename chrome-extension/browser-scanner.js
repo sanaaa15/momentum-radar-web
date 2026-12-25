@@ -196,7 +196,7 @@
         const session=await this.calendar.session(this.day)
         if(!this.active)return
         if(!session){this.status='Market closed';this.publish();return}
-        const records=await this.api.master()
+        const records=await (this.strategy?this.api.webMaster():this.api.master())
         if(!this.active)return
         const info=await M.universe(records,this.day,this.calendar)
         if(!this.active)return

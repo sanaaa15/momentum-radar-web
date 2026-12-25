@@ -459,7 +459,8 @@ get('replayForm').onsubmit = event => {
   get('replayStatus').textContent = 'Checking market hours…';
   replayWorker = new Worker('./replay-worker.js');
   replayWorker.onmessage = ({ data }) => {
-    if (data.type === 'progress') get('replayStatus').textContent = 'Loading ' + data.label + ' · ' + data.count + ' / ' + data.total;
+    if (data.type === 'progress') get('replayStatus').textContent = 'Loading ' + data.label +
+      (data.total === undefined ? '…' : ' · ' + data.count + ' / ' + data.total);
     if (data.type === 'frame') renderReplay(data);
     if (data.type === 'error') {
       clearReplay();

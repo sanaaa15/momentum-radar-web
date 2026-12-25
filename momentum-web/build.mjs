@@ -7,10 +7,11 @@ const web = path.dirname(fileURLToPath(import.meta.url));
 const extension = path.join(web, '..', 'chrome-extension');
 const output = path.join(web, 'dist');
 const webFiles = ['index.html', 'app.js', 'style.css', 'scanner.js', 'strategy.js', 'portfolio.js',
-  'replay.js', 'replay-worker.js', 'notifications.js', '_headers'];
+  'replay.js', 'replay-worker.js', 'notifications.js', '_headers', '_routes.json'];
 const sharedFiles = ['market-api.js', 'feed-codec.js', 'signal-engine.js', 'browser-storage.js',
   'browser-scanner.js', 'radar32.png', 'radar128.png'];
 const build = createHash('sha256');
+build.update(await readFile(path.join(web, '..', 'functions', 'api', 'instruments.js')));
 await mkdir(output, { recursive: true });
 for (const [folder, files] of [[web, webFiles], [extension, sharedFiles]]) {
   for (const name of files) {
