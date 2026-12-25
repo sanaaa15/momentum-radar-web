@@ -49,6 +49,9 @@ and are not connected to authentication or the web app. Snapshot updates and
 deletes are blocked at the database level. Alerts and their snapshots are
 created in one caller-owned transaction. Alert access must be scoped to the
 authenticated user by the API, which is not implemented yet.
+`backend/strategy_configs.py` validates and versions drafts and requires a
+separate activation operation. It is not yet connected to an API, replay, or
+the active scanner; PostgreSQL locking behavior has not been tested live.
 The notification outbox can stage one row per active subscription in the
 alert transaction and deduplicates by event and subscription. There is no
 delivery worker, subscription API, VAPID configuration or retry processing yet.
