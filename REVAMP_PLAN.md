@@ -1,0 +1,43 @@
+# Revamp implementation plan
+
+The target is the supplied product specification and the four screen references.
+The web frontend remains a static Cloudflare Pages build; the authenticated API,
+market worker, database, Redis and recording storage require separate hosting.
+Simulation remains the default and broker order placement is out of scope.
+
+## Existing implementation
+
+- Retain as migration references: Upstox market API, protobuf decoder, contract
+  selection, session handling, indicator and scanner logic, and replay behavior.
+  Validate current broker contracts before moving integration code server-side.
+- Refactor: strategy evaluation and paper/replay execution into a single shared
+  backend engine, with explicit configuration versions and data provenance.
+- Replace: browser-only dashboard, browser-held credentials, browser-scoped paper
+  state, and tab-dependent notifications with the specified UI and backend services.
+- Remove after dependency and migration checks: superseded UI and research-only
+  depth observer. Preserve existing user data and provide a migration path before
+  removing browser storage support.
+
+The repository's current `main` does not contain a Python backend, a database
+schema, or server-side workers. The separately supplied workspace contains older
+Python files; assess their applicability before incorporating them. The current
+scanner uses different confirmation and warm-up rules from the proposed PRD
+baseline. Any change requires documented before/after replay results, including
+costs and limitations, rather than an assumption of improved performance.
+
+## Milestones
+
+1. Establish authentication, configuration, PostgreSQL migrations, broker token
+   handling, market session status and independently running feed ingestion.
+2. Port and validate one shared strategy engine, versioned configuration,
+   immutable alert snapshots and the Alerts screen.
+3. Add persistent Web Push subscriptions, delivery/outbox processing and the
+   reusable in-app signal card.
+4. Add backend paper execution and a reconciled ledger, then Paper Trades UI.
+5. Add isolated deterministic historical and recorded replay and Algo controls.
+6. Complete data migration, cleanup, visual and integration verification, and
+   documented separate backend deployment configuration.
+
+Each milestone requires tests. No deployment is authorized by this plan.
+The present `backend/risk.py` module is a tested calculation foundation only;
+it is not connected to a running API or the existing scanner.
