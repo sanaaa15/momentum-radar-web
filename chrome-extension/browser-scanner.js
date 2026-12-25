@@ -46,7 +46,7 @@
     }
     quote(line,q,now){
       this.record(line,now,q)
-      if(this.observeQuote&&line.atm.has(q.key)){
+      if(this.observeQuote&&(line.atm.has(q.key)||this.tracked?.has(q.key))){
         try{this.observeQuote(q,this.contracts.get(q.key),now)}catch{} // Research must not interrupt the scanner.
       }
       const tracks=this.getTaken()
@@ -86,6 +86,7 @@
           if(!top){line.quotes.delete(key);continue}
           const minute=market.marketOHLC?.ohlc?.find(b=>b.interval==='I1'&&b.ts+MIN<=Math.min(stamp,now))
           quotes.push([line,{type:'quote',key,bid:top.bidP,ask:top.askP,at:quoteAt,available:now,
+            volume:market.vtt,buy:market.tbq,sell:market.tsq,ltp:market.ltpc?.ltp,ltq:market.ltpc?.ltq,
             volumeBar:minute?.ts,optionBar:minute&&{v:minute.vol,o:minute.open,h:minute.high,l:minute.low,c:minute.close},
             bidQty:Number.isSafeInteger(top.bidQ)?top.bidQ:null,askQty:Number.isSafeInteger(top.askQ)?top.askQ:null}])
           continue
@@ -147,6 +148,7 @@
     }
     wanted(chartKeys=[]){
       const set=new Set([...this.lines.keys(),...chartKeys])
+      for(const key of this.tracked||[])set.add(key)
       for(const line of this.lines.values()){
         for(const key of line.atm)set.add(key)
         for(const pos of line.positions)set.add(pos.row.option)

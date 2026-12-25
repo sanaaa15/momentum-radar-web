@@ -2,8 +2,13 @@
 .env.*
 node_modules/
 .venv/
+.next/
+out/
+*.tsbuildinfo
+!.env.example
 dist/
 *.log
 __pycache__/
 *.py[cod]
 .pytest_cache/
+/momentum-web/public/

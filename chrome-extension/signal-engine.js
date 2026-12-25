@@ -126,7 +126,7 @@
       this.last=now;this.expected=end
       Object.assign(d,this.ind.add(b),{delay_ms:now-end,trade_at:trade?.at??null,trade_available:trade?.available??null})
       if(this.strategy){
-        d.high=b.h;d.low=b.l
+        d.high=b.h;d.low=b.l;d.open=b.o
         d.closeStrength=d.range?((d.ema5>d.ema13?b.c-b.l:b.h-b.c)/d.range):0
         this.strategy.observe(d)
       }
