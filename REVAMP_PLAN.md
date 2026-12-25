@@ -41,3 +41,15 @@ costs and limitations, rather than an assumption of improved performance.
 Each milestone requires tests. No deployment is authorized by this plan.
 The present `backend/risk.py` module is a tested calculation foundation only;
 it is not connected to a running API or the existing scanner.
+
+## Historical replay execution correction
+
+The existing replay conditioned next-open entry and exit fills on the next
+bar's final volume, which is unavailable at the open. It now uses only a valid
+opening price for that check. The prior completed option candle is still used
+for the existing entry liquidity estimate. A synthetic regression fixture
+confirms that changing the future bar's final volume no longer changes the
+opening fill; no real-session before/after replay has been run. Opening-price
+fills remain estimates: candle data cannot establish executable bid/ask, order
+book liquidity, or whether a real order would have filled. This change does not
+change the signal rules or establish profitability.

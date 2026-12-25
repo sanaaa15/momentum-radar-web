@@ -115,7 +115,9 @@ class Replay {
       position.step(now, { completed });
       if (row.state === 'EXIT') {
         const next = bars.get(now);
-        if (next?.v) position.settle(now, next.o);
+        // The opening price is available at the start of this bar; its final
+        // volume is not. Do not condition an opening fill on future volume.
+        if (Number.isFinite(next?.o) && next.o > 0) position.settle(now, next.o);
         else if (now === this.session.end) Object.assign(row, { state: 'UNRESOLVED', reason: 'Missing Exit Price' });
       }
     }
@@ -131,7 +133,7 @@ class Replay {
       row.optionLots = previous?.v / signal.lot;
       const next = bars?.get(now);
       if (!signal.strong) Object.assign(row, { state: 'REJECTED', reason: 'Only 3 of 4 Confirmations' });
-      else if (!previous || !next?.v) Object.assign(row, { state: 'REJECTED', reason: 'Missing Option Candle' });
+      else if (!previous || !Number.isFinite(next?.o) || next.o <= 0) Object.assign(row, { state: 'REJECTED', reason: 'Missing Option Candle' });
       else if (!WebStrategy.liquid(previous, row.lot)) Object.assign(row, { state: 'REJECTED', reason: 'Weak Option Candle' });
       else if (this.rows().some(r => r.symbol === row.symbol && RadarPortfolio.active(r))) {
         Object.assign(row, { state: 'REJECTED', reason: 'Already Open' });
