@@ -8,7 +8,7 @@ const web = path.dirname(fileURLToPath(import.meta.url));
 const extension = path.join(web, '..', 'chrome-extension');
 const output = path.join(web, 'dist');
 const webFiles = ['index.html', 'app.js', 'style.css', 'scanner.js', 'strategy.js', 'portfolio.js',
-  'replay.js', 'replay-worker.js', 'notifications.js', '_headers'];
+  'replay.js', 'replay-worker.js', 'notifications.js', 'depth-observer.js', '_headers'];
 const sharedFiles = ['market-api.js', 'feed-codec.js', 'signal-engine.js', 'browser-storage.js',
   'browser-scanner.js', 'radar32.png', 'radar128.png'];
 const build = createHash('sha256');

@@ -75,6 +75,15 @@
         <div id="replayTrades"></div>
       </div>
     </details>
+    <details class="panel depth-panel">
+      <summary>Option Depth Research</summary>
+      <p>Observe bid and ask quantities for eight stocks’ subscribed ATM options. This research never sends alerts or places trades.</p>
+      <label class="check"><input id="depthEnabled" type="checkbox"> Observe Live Option Depth</label>
+      <p id="depthStatus" role="status">Off · Connect Upstox to collect samples.</p>
+      <div id="depthGroups" class="depth-groups"></div>
+      <p>Each sample compares the ask now with the bid about 60 seconds later for one lot. Results exclude fees and slippage. Samples stay in this tab’s memory until you disconnect or reload.</p>
+      <button id="depthExport" class="secondary" disabled>Export Research CSV</button>
+    </details>
     <div class="dashboard">
       <section class="panel ledger" aria-labelledby="trades-title">
         <div class="heading"><h2 id="trades-title">Today’s Trades</h2><small id="tradeCount"></small></div>
@@ -82,7 +91,7 @@
         <div id="trades"></div>
         <details class="rules">
           <summary>How Entries and Exits Work</summary>
-          <p>Entries need three of four confirmations. These are 2.5× relative volume, a 1.25 ATR move over three minutes, an 80% candle body and a close in the top 10% for calls or bottom 10% for puts. The budget is ₹12,500 for three confirmations and ₹20,000 for all four, subject to cash and liquidity.</p>
+          <p>Entries need three of four confirmations. These are 2.5Ã— relative volume, a 1.25 ATR move over three minutes, an 80% candle body and a close in the top 10% for calls or bottom 10% for puts. The budget is â‚¹12,500 for three confirmations and â‚¹20,000 for all four, subject to cash and liquidity.</p>
           <p>Entries use the next eligible ask. Open P&amp;L uses the latest bid. The initial stop is 1.5 ATR and the target is 3 ATR. After a favourable close of 1.5 ATR, the stop trails the best close by 1 ATR. Exits use the next eligible bid after a stop, target, manual close or the end-of-day cutoff.</p>
           <p>A 5% premium drop triggers a warning. P&amp;L excludes fees and taxes. Keep the tab open and your computer awake for live prices and alerts.</p>
         </details>

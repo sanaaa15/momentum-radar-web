@@ -1,6 +1,7 @@
-importScripts('market-api.js', 'feed-codec.js', 'signal-engine.js', 'browser-scanner.js', 'strategy.js', 'portfolio.js');
+importScripts('market-api.js', 'feed-codec.js', 'signal-engine.js', 'browser-scanner.js', 'strategy.js', 'portfolio.js', 'depth-observer.js');
 
 let scanner, credentials, book;
+let depth = new RadarDepthObserver();
 let reconnectAt = 0;
 const send = data => postMessage(data);
 
@@ -15,6 +16,7 @@ function connect(token) {
     },
     taken: () => ({}),
     strategy: () => new WebStrategy(),
+    observeQuote: (q, contract, now) => depth.quote(q, contract, now),
     onReady: engine => book.attach(engine, Date.now()),
     paper: false,
     morningBrief: false,
@@ -28,6 +30,7 @@ function connect(token) {
 }
 
 setInterval(() => {
+  if (depth.enabled) send({ type: 'depthSummary', summary: depth.summary(Date.now()) });
   if (!credentials) return;
   if (scanner.day !== RadarMarket.dayOf(Date.now())) {
     scanner.stop();
@@ -39,7 +42,16 @@ setInterval(() => {
 onmessage = async ({ data }) => {
   if (data.type === 'connect') {
     book = new RadarPortfolio.Portfolio(data.trades, send);
+    depth = new RadarDepthObserver();
+    if (data.depthEnabled) depth.start();
     connect(data.token);
+  }
+  if (data.type === 'depth') {
+    if (data.enabled) depth.start(); else depth.stop();
+    send({ type: 'depthSummary', summary: depth.summary(Date.now()) });
+  }
+  if (data.type === 'depthExport') {
+    send({ type: 'depthExport', rows: depth.export() });
   }
   if (data.type === 'take' || data.type === 'close') {
     const error = book[data.type](data.id, Date.now());

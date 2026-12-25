@@ -7,9 +7,10 @@
   const sleep=M.delay
 
   class SessionEngine{
-    constructor(lines,session,{record=()=>{},alert=()=>{},risk=()=>{},exit=()=>{},taken=()=>({}),chart=()=>{},paper=true,strategy=null}={}){
+    constructor(lines,session,{record=()=>{},alert=()=>{},risk=()=>{},exit=()=>{},taken=()=>({}),chart=()=>{},paper=true,strategy=null,observeQuote=null}={}){
       this.session=session;this.lines=new Map();this.owners=new Map();this.contracts=new Map()
       this.recordRow=record;this.onAlert=alert;this.onRisk=risk;this.onExit=exit;this.getTaken=taken;this.onChart=chart
+      this.observeQuote=observeQuote
       this.open=false;this.packet=0;this.stamp=0;this.offset=0;this.rows=[];this.risks=[];this.exits=[];this.triggered=new Set()
       for(const info of lines){
         const line=new Timeline(info,session,{paper,strategy:strategy?.(info)})
@@ -45,6 +46,9 @@
     }
     quote(line,q,now){
       this.record(line,now,q)
+      if(this.observeQuote&&line.atm.has(q.key)){
+        try{this.observeQuote(q,this.contracts.get(q.key),now)}catch{} // Research must not interrupt the scanner.
+      }
       const tracks=this.getTaken()
       for(const [id,item] of Object.entries(tracks)){
         if(item.triggered||this.triggered.has(id)||!item.row)continue
@@ -175,11 +179,12 @@
     }))
   }
   class BrowserScanner{
-    constructor(token,{emit,record,taken,storage,api=null,WebSocketClass=WebSocket,onAuthError=()=>{},paper=true,morningBrief=true,strategy=null,onReady=()=>{}}){
+    constructor(token,{emit,record,taken,storage,api=null,WebSocketClass=WebSocket,onAuthError=()=>{},paper=true,morningBrief=true,strategy=null,onReady=()=>{},observeQuote=null}){
       this.api=api||new UpstoxApi(token);this.emit=emit;this.record=record;this.taken=taken
       this.storage=storage;this.WebSocketClass=WebSocketClass;this.onAuthError=onAuthError
       this.paper=paper;this.morningBrief=morningBrief
       this.strategy=strategy;this.onReady=onReady
+      this.observeQuote=observeQuote
       this.calendar=new Calendar(this.api);this.day=dayOf(Date.now())
       this.status='Checking token';this.active=true;this.engine=null;this.socket=null;this.connecting=false
       this.subscribed=new Set();this.chartPorts=new Map();this.chartLast=new Map()
@@ -204,7 +209,7 @@
         this.info=info
         this.engine=new SessionEngine(info,session,{
           record:row=>this.record(row),alert:()=>this.publish(),risk:()=>this.publish(),exit:()=>this.publish(),
-          taken:this.taken,chart:(...args)=>this.chartTick(...args),paper:this.paper,strategy:this.strategy
+            taken:this.taken,chart:(...args)=>this.chartTick(...args),paper:this.paper,strategy:this.strategy,observeQuote:this.observeQuote
         })
         this.onReady(this.engine)
         if(this.paper&&this.storage?.journalDay){

@@ -86,6 +86,13 @@ canvas { max-width: 100%; }
 .replay .metrics > div { background: #f5f7fa; padding: 14px; }
 .replay .metrics > .total { background: #22294c; }
 .replay #replayTrades { margin-top: 16px; }
+.depth-panel { margin-top: 18px; }
+.depth-panel summary { font-size: 1.1rem; color: #172238; }
+.depth-panel .check { margin-top: 12px; }
+.depth-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 12px 0; }
+.depth-groups > div { padding: 12px; border-radius: 10px; background: #f5f7fa; }
+.depth-groups strong, .depth-groups small { display: block; }
+.depth-panel button { margin-top: 12px; }
 @media (max-width: 1000px) {
   .metrics { grid-template-columns: repeat(2, 1fr); }
   .total { grid-column: 1 / -1; }

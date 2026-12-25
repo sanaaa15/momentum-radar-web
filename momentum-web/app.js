@@ -220,6 +220,37 @@ function addSignal(row) {
 }
 
 function receive({ data }) {
+  if (data.type === 'depthSummary') {
+    const summary = data.summary;
+    get('depthGroups').replaceChildren();
+    for (const group of summary.groups) {
+      const card = element('div', null, get('depthGroups'));
+      element('strong', group.group, card);
+      element('small', group.complete + ' / ' + group.samples + ' completed', card);
+      element('small', (group.complete ? (100 * group.wins / group.complete).toFixed(1) + '% positive' : 'No outcomes yet') +
+        ' · Avg ' + (group.average === null ? '—' : group.average.toFixed(2) + '%'), card);
+      element('small', group.missed + ' missed', card);
+    }
+    const count = summary.groups.reduce((n, g) => n + g.samples, 0);
+    get('depthStatus').textContent = (summary.enabled ? 'Observing' : 'Paused') + ' · ' + count + ' samples' +
+      (summary.dropped ? ' · ' + summary.dropped + ' older samples removed' : '');
+    get('depthExport').disabled = !count;
+    return;
+  }
+  if (data.type === 'depthExport') {
+    if (!data.rows.length) return;
+    const columns = ['symbol','side','strike','expiry','at','bid','ask','bidQty','askQty','imbalance','group',
+      'status','exitAt','exitBid','returnPct'];
+    const quote = value => '"' + String(value ?? '').replace(/"/g, '""') + '"';
+    const csv = [columns.join(','), ...data.rows.map(row => columns.map(c => quote(row[c])).join(','))].join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'momentum-depth-' + day() + '.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
   if (data.type === 'rollover') return location.reload();
   if (data.type === 'error') return message(data.message);
   if (data.type === 'chart') {
@@ -295,6 +326,9 @@ function stop() {
   clearReplay();
   scanner?.terminate();
   scanner = null;
+  get('depthGroups').replaceChildren();
+  get('depthExport').disabled = true;
+  get('depthStatus').textContent = 'Disconnected · Research samples cleared.';
   connected = false;
   get('status').classList.remove('live');
   for (const callback of requests.values()) callback({ error: 'Scanner disconnected.' });
@@ -333,8 +367,16 @@ function start(token, remember = false) {
     get('status').textContent = 'Scanner Unavailable';
     message('Reload the page to load the latest scanner.');
   };
-  scanner.postMessage({ type: 'connect', token, alerts: [...rows.values()], trades: [...trades.values()] });
+  scanner.postMessage({ type: 'connect', token, depthEnabled: get('depthEnabled').checked,
+    alerts: [...rows.values()], trades: [...trades.values()] });
 }
+
+get('depthEnabled').onchange = () => {
+  if (scanner) scanner.postMessage({ type: 'depth', enabled: get('depthEnabled').checked });
+  else get('depthStatus').textContent = get('depthEnabled').checked ?
+    'Will observe when Upstox connects.' : 'Off · Connect Upstox to collect samples.';
+};
+get('depthExport').onclick = () => scanner?.postMessage({ type: 'depthExport' });
 
 get('connect').onsubmit = event => {
   event.preventDefault();
