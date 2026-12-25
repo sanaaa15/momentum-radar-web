@@ -42,8 +42,12 @@ Each milestone requires tests. No deployment is authorized by this plan.
 The present `backend/risk.py` module is a tested calculation foundation only;
 it is not connected to a running API or the existing scanner.
 
-The initial migration creates only `users` and `strategy_configs`; it is not
-the complete PRD schema and is not connected to authentication or the web app.
+The current migrations create `users`, `strategy_configs`, `alerts`,
+`alert_snapshots`, and `alert_actions`; these are not the complete PRD schema
+and are not connected to authentication or the web app. Snapshot updates and
+deletes are blocked at the database level. Alerts and their snapshots are
+created in one caller-owned transaction. Alert access must be scoped to the
+authenticated user by the API, which is not implemented yet.
 For development, install `backend/requirements.txt`, set `DATABASE_URL` to a
 dedicated PostgreSQL database, then run `alembic upgrade head` from the project
 root. Back up any existing database before applying migrations. Tests exercise
