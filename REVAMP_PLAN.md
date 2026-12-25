@@ -67,9 +67,10 @@ data is migrated by this revision.
 
 `backend/paper_ledger.py` and `backend/paper_store.py` account for and persist
 already-simulated fills with explicit fees and idempotent event identifiers.
-They are not an execution engine: market freshness, liquidity, scheduling,
-slippage and fee schedules remain unimplemented. Database locking has not been
-verified against PostgreSQL.
+`backend/paper_execution.py` can estimate fills from an explicitly supplied
+fresh top-of-book quote, liquidity and slippage/fee assumptions. It is not yet
+connected to the scanner or scheduler; real brokerage and tax schedules are not
+implemented. Database locking has not been verified against PostgreSQL.
 
 ## Historical replay execution correction
 
