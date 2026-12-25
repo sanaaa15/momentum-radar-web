@@ -7,12 +7,12 @@
   const sleep=M.delay
 
   class SessionEngine{
-    constructor(lines,session,{record=()=>{},alert=()=>{},risk=()=>{},exit=()=>{},taken=()=>({}),chart=()=>{},paper=true}={}){
+    constructor(lines,session,{record=()=>{},alert=()=>{},risk=()=>{},exit=()=>{},taken=()=>({}),chart=()=>{},paper=true,strategy=null}={}){
       this.session=session;this.lines=new Map();this.owners=new Map();this.contracts=new Map()
       this.recordRow=record;this.onAlert=alert;this.onRisk=risk;this.onExit=exit;this.getTaken=taken;this.onChart=chart
       this.open=false;this.packet=0;this.stamp=0;this.offset=0;this.rows=[];this.risks=[];this.exits=[];this.triggered=new Set()
       for(const info of lines){
-        const line=new Timeline(info,session,{paper})
+        const line=new Timeline(info,session,{paper,strategy:strategy?.(info)})
         this.lines.set(info.future.key,line)
         for(const o of info.options){
           this.owners.set(o.key,line)
@@ -173,10 +173,11 @@
     }))
   }
   class BrowserScanner{
-    constructor(token,{emit,record,taken,storage,api=null,WebSocketClass=WebSocket,onAuthError=()=>{},paper=true,morningBrief=true}){
+    constructor(token,{emit,record,taken,storage,api=null,WebSocketClass=WebSocket,onAuthError=()=>{},paper=true,morningBrief=true,strategy=null,onReady=()=>{}}){
       this.api=api||new UpstoxApi(token);this.emit=emit;this.record=record;this.taken=taken
       this.storage=storage;this.WebSocketClass=WebSocketClass;this.onAuthError=onAuthError
       this.paper=paper;this.morningBrief=morningBrief
+      this.strategy=strategy;this.onReady=onReady
       this.calendar=new Calendar(this.api);this.day=dayOf(Date.now())
       this.status='Checking token';this.active=true;this.engine=null;this.socket=null;this.connecting=false
       this.subscribed=new Set();this.chartPorts=new Map();this.chartLast=new Map()
@@ -201,8 +202,9 @@
         this.info=info
         this.engine=new SessionEngine(info,session,{
           record:row=>this.record(row),alert:()=>this.publish(),risk:()=>this.publish(),exit:()=>this.publish(),
-          taken:this.taken,chart:(...args)=>this.chartTick(...args),paper:this.paper
+          taken:this.taken,chart:(...args)=>this.chartTick(...args),paper:this.paper,strategy:this.strategy
         })
+        this.onReady(this.engine)
         if(this.paper&&this.storage?.journalDay){
           try{this.engine.restorePaper(await this.storage.journalDay(this.day),Date.now())}
           catch{this.record({reason:'PAPER_RESTORE_FAILED',received:Date.now()})}
@@ -216,6 +218,7 @@
       }catch(error){
         if(!this.active)return
         this.status=[401,403].includes(error.status)?'Token rejected':'Scanner startup failed'
+        this.errorCode=error.status||0
         if(this.status==='Token rejected')this.onAuthError()
         this.publish()
       }
@@ -230,7 +233,7 @@
     async tick(){
       if(!this.active||!this.engine)return
       const now=Date.now(),session=this.engine.session
-      if(!this.profileStarted&&minuteOf(now)>=490){
+      if(!this.strategy&&!this.profileStarted&&minuteOf(now)>=490){
         this.profileStarted=true
         this.loadHistory().catch(()=>{this.historyDone=true;this.refreshBrief()})
       }
@@ -274,7 +277,7 @@
         }
       }catch(error){
         this.nextConnect=Date.now()+10000
-        if([401,403].includes(error.status)){this.onAuthError();this.stop()}
+        if([401,403].includes(error.status)){this.errorCode=error.status;this.onAuthError();this.stop()}
       }finally{this.connecting=false}
     }
     updateSubscriptions(force=false){

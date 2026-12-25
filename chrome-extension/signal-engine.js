@@ -83,8 +83,9 @@
     return null
   }
   class Scanner{
-    constructor({symbol,future,options},session){
+    constructor({symbol,future,options},session,strategy=null){
       Object.assign(this,{symbol,future,options,session})
+      this.strategy=strategy
       this.expected=session.start
       this.run=null
       this.ind=new Indicators()
@@ -124,14 +125,15 @@
       if(!validBar(b))return reject('INVALID_BAR',false)
       this.last=now;this.expected=end
       Object.assign(d,this.ind.add(b),{delay_ms:now-end,trade_at:trade?.at??null,trade_available:trade?.available??null})
-      if(d.bars<15)Object.assign(d,this.openingMetrics(b))
+      if(this.strategy)this.strategy.observe(d)
+      else if(d.bars<15)Object.assign(d,this.openingMetrics(b))
       if(seed)return reject('HISTORY_ONLY')
       if(now-end>BAR_AGE)return reject('LATE_BAR')
       if(!trade)return reject('NO_TRADE')
       if(!freshTrade(trade,b.key,now))return reject('STALE_TRADE')
       Object.assign(d,{price:trade.price,trade_age_ms:now-trade.at})
       if(now>=this.session.end-30*MIN)return reject('CLOSING_WINDOW')
-      const side=direction(d,this.future.tick)
+      const side=this.strategy?this.strategy.direction(d,this.future.tick):direction(d,this.future.tick)
       if(!['CE','PE'].includes(side))return reject(side)
       d.side=side
       const option=atm(this.options,side,trade.price,dayOf(now))
@@ -145,6 +147,7 @@
       const error=quoteError(quotes.get(option.key),option.key,now,d)
       if(error)return reject(error)
       if(this.run===side)return {...d,outcome:'SUPPRESSED',reason:'SAME_RUN'}
+      if(this.strategy&&!this.strategy.accept(d))return reject('SIGNAL_LIMIT')
       this.run=side
       return {...d,outcome:'ALERT',reason:'QUALIFIED'}
     }
@@ -197,8 +200,8 @@
     }
   }
   class Timeline{
-    constructor(line,session,{paper=true}={}){
-      this.scanner=new Scanner(line,session)
+    constructor(line,session,{paper=true,strategy=null}={}){
+      this.scanner=new Scanner(line,session,strategy)
       this.paper=paper
       this.trade=null;this.quotes=new Map();this.positions=[];this.clock=0
       this.atm=new Set()
