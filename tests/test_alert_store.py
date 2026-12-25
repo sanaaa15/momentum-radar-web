@@ -15,7 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.alerts import AlertInput, create_alert, find_alert, record_action
-from backend.models import Alert, AlertAction, AlertSnapshot, StrategyConfig, User
+from backend.models import Alert, AlertAction, AlertSnapshot, NotificationDelivery, PushSubscription, StrategyConfig, User
+from backend.notification_outbox import enqueue_alert
 
 
 class AlertStoreTests(unittest.TestCase):
@@ -84,6 +85,36 @@ class AlertStoreTests(unittest.TestCase):
                             .values(market_conditions={"bid": 0}))
         with self.assertRaises(IntegrityError), Session(self.engine) as session, session.begin():
             session.execute(delete(AlertSnapshot).where(AlertSnapshot.alert_id == alert_id))
+
+    def test_outbox_is_scoped_deduplicated_and_transactional(self):
+        with Session(self.engine) as session, session.begin():
+            session.add_all([
+                PushSubscription(id=uuid.uuid4(), user_id=self.user, endpoint="https://push.example/one", p256dh="key", auth="auth"),
+                PushSubscription(id=uuid.uuid4(), user_id=self.other, endpoint="https://push.example/two", p256dh="key", auth="auth"),
+                PushSubscription(id=uuid.uuid4(), user_id=self.user, endpoint="https://push.example/three", p256dh="key", auth="auth", status="inactive"),
+            ])
+            alert_id = create_alert(session, self.data).id
+            event_id = uuid.uuid4()
+            deliveries = enqueue_alert(session, self.user, alert_id, event_id)
+            self.assertEqual(len(deliveries), 1)
+            with self.assertRaises(LookupError):
+                enqueue_alert(session, self.other, alert_id, uuid.uuid4())
+        with self.assertRaises(IntegrityError), Session(self.engine) as session, session.begin():
+            enqueue_alert(session, self.user, alert_id, event_id)
+        with Session(self.engine) as session:
+            self.assertEqual(len(session.scalars(select(NotificationDelivery)).all()), 1)
+
+    def test_alert_and_outbox_rollback_together(self):
+        with Session(self.engine) as session, session.begin():
+            session.add(PushSubscription(id=uuid.uuid4(), user_id=self.user,
+                                         endpoint="https://push.example/rollback", p256dh="key", auth="auth"))
+        with self.assertRaisesRegex(RuntimeError, "rollback"), Session(self.engine) as session, session.begin():
+            alert_id = create_alert(session, self.data).id
+            enqueue_alert(session, self.user, alert_id, uuid.uuid4())
+            raise RuntimeError("rollback")
+        with Session(self.engine) as session:
+            self.assertEqual(session.scalars(select(Alert)).all(), [])
+            self.assertEqual(session.scalars(select(NotificationDelivery)).all(), [])
 
 
 if __name__ == "__main__":

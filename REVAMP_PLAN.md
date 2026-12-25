@@ -43,11 +43,18 @@ The present `backend/risk.py` module is a tested calculation foundation only;
 it is not connected to a running API or the existing scanner.
 
 The current migrations create `users`, `strategy_configs`, `alerts`,
-`alert_snapshots`, and `alert_actions`; these are not the complete PRD schema
+`alert_snapshots`, `alert_actions`, `notification_subscriptions`, and
+`notification_deliveries`; these are not the complete PRD schema
 and are not connected to authentication or the web app. Snapshot updates and
 deletes are blocked at the database level. Alerts and their snapshots are
 created in one caller-owned transaction. Alert access must be scoped to the
 authenticated user by the API, which is not implemented yet.
+The notification outbox can stage one row per active subscription in the
+alert transaction and deduplicates by event and subscription. There is no
+delivery worker, subscription API, VAPID configuration or retry processing yet.
+The service worker can display a valid unexpired push payload, but the existing
+application does not create subscriptions or show the required rich popup.
+Web Push delivery and operating-system display have not been tested over HTTPS.
 For development, install `backend/requirements.txt`, set `DATABASE_URL` to a
 dedicated PostgreSQL database, then run `alembic upgrade head` from the project
 root. Back up any existing database before applying migrations. Tests exercise

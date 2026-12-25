@@ -30,7 +30,8 @@ class MigrationTests(unittest.TestCase):
                 config = Config("alembic.ini")
                 command.upgrade(config, "head")
                 engine = create_engine(url)
-                self.assertTrue({"users", "strategy_configs", "alerts", "alert_snapshots", "alert_actions"}.issubset(inspect(engine).get_table_names()))
+                self.assertTrue({"users", "strategy_configs", "alerts", "alert_snapshots", "alert_actions",
+                                 "notification_subscriptions", "notification_deliveries"}.issubset(inspect(engine).get_table_names()))
                 user = uuid.uuid4().hex
                 with engine.begin() as conn:
                     conn.execute(text("PRAGMA foreign_keys=ON"))
