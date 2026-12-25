@@ -12,7 +12,7 @@ const requests = new Map();
 const message = value => { get('message').textContent = value; };
 const signed = value => (value > 0 ? '+' : value < 0 ? '−' : '') + money(Math.abs(value));
 const clock = value => value ? time.format(value) : '—';
-let replayToken, replayWorker;
+let replayToken, replayWorker, completedReplay;
 const accountKey = 'paper-' + day();
 let scanner, savedToken, requestId = 0, connected = false, lastSave = 0, timer;
 const notificationRegistration = 'serviceWorker' in navigator
@@ -466,6 +466,8 @@ setInterval(async () => {
 get('replayDate').max = RadarMarket.addDays(day(), -1);
 get('replayDate').value = get('replayDate').max;
 function clearReplay() {
+  completedReplay = null;
+  get('replayDownload').disabled = true;
   replayWorker?.terminate();
   replayWorker = null;
   get('playback').hidden = get('cancelReplay').hidden = true;
@@ -481,6 +483,8 @@ function clearReplay() {
 function renderReplay(data) {
   const { now, end, playing, trades, coverage } = data;
   const done = now === end;
+  completedReplay = done ? { day: get('replayDate').value, trades, summary: RadarPortfolio.totals(trades) } : null;
+  get('replayDownload').disabled = !completedReplay;
   get('playback').hidden = false;
   get('play').textContent = playing ? 'Pause' : 'Play';
   get('play').disabled = get('finish').disabled = done;
@@ -554,3 +558,14 @@ get('cancelReplay').onclick = clearReplay;
 get('play').onclick = () => replayWorker.postMessage({ type: get('play').textContent === 'Pause' ? 'pause' : 'play' });
 get('step').onclick = () => replayWorker.postMessage({ type: 'step' });
 get('finish').onclick = () => replayWorker.postMessage({ type: 'finish' });
+get('replayDownload').onclick = () => {
+  if (!completedReplay) return;
+  const { day, trades, summary } = completedReplay;
+  const csv = RadarReplayExport.replayCsv(day, trades, summary);
+  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'momentum-replay-pnl-' + day + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};

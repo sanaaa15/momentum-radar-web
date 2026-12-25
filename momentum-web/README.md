@@ -24,6 +24,8 @@ Three of four confirmations are required for a live alert, and automatic replay 
 
 The daily paper account starts with â‚¹50,000. Choose **Take Paper Trade** within one minute of an alert. The simulator reserves the suggested quantity, then waits up to ten seconds for a fresh eligible ask and a current futures trade. The 1.5 ATR stop and 3 ATR target use completed futures candles. After a favourable close of at least 1.5 ATR, the stop trails the best close by 1 ATR. A 5% premium drop generates a warning. Manual and automatic exits wait for a fresh bid with sufficient size. Gross P&L uses the last bid for open positions and the exit bid for closed positions. The ledger stays in this browser profile. Keep a single dashboard tab open during the session.
 
+After a replay reaches the close, choose **Download Replay P&L** for a CSV of filled trades, entry and exit times, realised and unrealised P&L, and the account summary. Unresolved trades are shown separately. The export excludes fees, taxes and slippage.
+
 ## Build and preview
 
 Run `node momentum-web/build.mjs` from the repository root. To preview locally, run `python -m http.server 8785 --bind 127.0.0.1 --directory momentum-web/dist` and open http://localhost:8785.

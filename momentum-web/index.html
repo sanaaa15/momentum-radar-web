@@ -10,6 +10,7 @@
   <script src="market-api.js" defer></script>
   <script src="signal-engine.js" defer></script>
   <script src="portfolio.js" defer></script>
+  <script src="replay-export.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -64,7 +65,9 @@
           <button id="play">Play</button>
           <button id="step" class="secondary">Next Minute</button>
           <button id="finish" class="secondary">Run to Close</button>
+          <button id="replayDownload" class="secondary" disabled>Download Replay P&amp;L</button>
         </div>
+        <p>Download the completed replay as a CSV with trade-level and total P&amp;L.</p>
         <div id="replayTotals" class="metrics"></div>
         <p id="coverage"></p>
         <details id="skippedSetups" hidden>
