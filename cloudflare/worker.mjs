@@ -72,7 +72,8 @@ export class MarketScanner extends DurableObject {
 export default {
   async scheduled(event, env) {
     const stub = env.SCANNER.get(env.SCANNER.idFromName("owner"));
-    await stub.pulse();
+    const status=await stub.pulse();
+    console.log("Scheduled scanner status",status);
   },
   fetch() {
     return new Response(null, { status: 404 });
