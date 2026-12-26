@@ -33,7 +33,7 @@ header {
   padding: 0 32px;
   background: white;
   border-bottom: 1px solid var(--line);
-  min-height: 84px;
+  min-height: 64px;
 }
 nav {
   margin: auto;
@@ -41,7 +41,7 @@ nav {
 }
 nav button {
   background: white;
-  height: 83px;
+  height: 63px;
   border-radius: 0;
   border-bottom: 3px solid transparent;
 }

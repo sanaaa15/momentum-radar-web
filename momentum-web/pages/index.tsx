@@ -63,20 +63,22 @@ function Modal({
   children,
   close,
   drawer = false,
+  locked = false,
 }: {
   children: ReactNode;
   close: () => void;
   drawer?: boolean;
+  locked?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
   return (
-    <dialog ref={ref} onCancel={close} className={drawer ? "drawer" : ""}>
-      <button className="close" aria-label="Close" onClick={close}>
+    <dialog ref={ref} onCancel={locked ? e => e.preventDefault() : close} className={drawer ? "drawer" : ""}>
+      {!locked && <button className="close" aria-label="Close" onClick={close}>
         <X size={16} />
-      </button>
+      </button>}
       {children}
     </dialog>
   );
@@ -368,6 +370,8 @@ export default function Home() {
     try {
       const state = await api<{ connected: boolean }>("broker/status");
       connect(state.connected);
+      if (!state.connected) { go("Alerts"); toggle("Connect"); }
+      else toggle(current => current === "Connect" ? "" : current);
       const rows = await api<Signal[]>("alerts");
       load(rows);
       const id = location.hash.slice(1);
@@ -490,7 +494,7 @@ export default function Home() {
         )}
       </main>
       {modal && (
-        <Modal drawer={modal === "History"} close={() => toggle("")}>
+        <Modal drawer={modal === "History"} locked={modal === "Connect" && !connected} close={() => toggle("")}>
           {modal === "History" ? (
             <History items={items} full open={show} />
           ) : (
@@ -517,6 +521,7 @@ export default function Home() {
               <h1>
                 {modal} Upstox{connected ? "?" : ""}
               </h1>
+              {error && <p role="alert">{error}</p>}
               {connected ? (
                 "Market data will stop updating."
               ) : (
