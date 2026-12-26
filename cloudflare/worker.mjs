@@ -1,9 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 import session from "../backend/session.cjs";
 import { Supervisor, inWindow } from "./lifecycle.mjs";
+import { authorized } from "./auth.mjs";
 
 export class MarketScanner extends DurableObject {
   supervisor = new Supervisor();
+  async status() {
+    const health = await this.ctx.storage.get("health");
+    return {connected: !!this.env.UPSTOX_ACCESS_TOKEN, feed: health?.status ?? "unknown", checkedAt: health?.at ?? null};
+  }
   async alarm() {
     await this.pulse();
   }
@@ -75,7 +80,24 @@ export default {
     const status=await stub.pulse();
     console.log("Scheduled scanner status",status);
   },
-  fetch() {
-    return new Response(null, { status: 404 });
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin");
+    const headers = {"Cache-Control":"no-store", "Vary":"Origin", "X-Content-Type-Options":"nosniff"};
+    if (origin && origin === env.APP_ORIGIN) {
+      headers["Access-Control-Allow-Origin"] = origin;
+      headers["Access-Control-Allow-Credentials"] = "true";
+      headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type";
+      headers["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+    }
+    if (request.method === "OPTIONS") return new Response(null,{status:origin === env.APP_ORIGIN ? 204 : 403, headers});
+    if (origin && origin !== env.APP_ORIGIN) return new Response(null,{status:403,headers});
+    if (!await authorized(request.headers.get("Authorization"), env.API_PASSWORD)) {
+      headers["WWW-Authenticate"] = 'Basic realm="Momentum Radar", charset="UTF-8"';
+      return new Response("Authentication required",{status:401,headers});
+    }
+    if (request.method !== "GET") return new Response(null,{status:405,headers});
+    if (new URL(request.url).pathname !== "/api/v1/broker/status") return new Response(null,{status:404,headers});
+    const stub = env.SCANNER.get(env.SCANNER.idFromName("owner"));
+    return Response.json(await stub.status(),{headers});
   },
 };
