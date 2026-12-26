@@ -36,4 +36,23 @@ def test_private_dashboard(tmp_path,monkeypatch):
         data=dict(timeframe_minutes=1,ema_fast=5,ema_slow=13,rvol_threshold=1.5,risk_percent=1,exit_style="fixed")
         cid=c.post(path+"strategy/configs",json=data).json()["id"]
         assert c.post(path+"strategy/configs/"+cid+"/activate").status_code==200
+        from backend.alerts import create_alert, AlertInput
+        from datetime import datetime, timezone, timedelta
+        from uuid import UUID
+        now=datetime.now(timezone.utc)
+        with Session(engine) as db,db.begin():
+            uid=db.query(User).one().id
+            for status in ["expired","invalidated","active"]:
+                expiry=now+timedelta(minutes=-1 if status=="expired" else 1)
+                row=create_alert(db,AlertInput(uid,UUID(cid),"test",status,"CALL",
+                    now-timedelta(minutes=2),expiry,9,11,10,8,14,1,{"checks":["EMA","RVOL"]}))
+                if status=="invalidated":
+                    row.status=status
+        rows=c.get(path+"alerts").json()
+        assert {row["status"] for row in rows}=={"Snapshot","Expired","Invalidated"}
+        for row in rows:
+            assert row["checks"]==["EMA","RVOL"]
+            response=c.post(path+"alerts/"+row["id"]+"/actions",json={"action":"skip"})
+            assert response.status_code==(200 if row["status"]=="Snapshot" else 409)
+        assert "Skipped" in {row["status"] for row in c.get(path+"alerts").json()}
     engine.dispose()

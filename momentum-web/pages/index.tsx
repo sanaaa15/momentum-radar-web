@@ -24,6 +24,8 @@ type Signal = {
   contract: string;
   direction: string;
   time: string;
+  expiresAt: string;
+  checks?: string[];
   status: string;
   entry: number;
   low: number;
@@ -93,6 +95,14 @@ function Metrics({ names, values }: { names: string[]; values: string[] }) {
 }
 function SignalCard({ s, act }: { s: Signal; act: (a: string) => void }) {
   const [copied, set] = useState(false);
+  const [now, clock] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => clock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const age = Math.max(0, Math.floor((now - Date.parse(s.time)) / 1000));
+  const pending = s.status === "Snapshot";
+  const valid = pending && Date.parse(s.expiresAt) > now;
   return (
     <section className={"hero " + s.direction}>
       <time>
@@ -101,7 +111,7 @@ function SignalCard({ s, act }: { s: Signal; act: (a: string) => void }) {
         })}{" "}
         IST
       </time>
-      <b>{s.status}</b>
+      <b>{pending && !valid ? "Expired" : s.status}</b>
       <h1>
         {s.contract}{" "}
         <button
@@ -117,11 +127,15 @@ function SignalCard({ s, act }: { s: Signal; act: (a: string) => void }) {
       Momentum Breakout
       <div className="chips">
         <b>{s.direction}</b>
-        <b className="accent">4/4 Confirmed</b>
+        {s.checks && (
+          <b className="accent">
+            {s.checks.length}/{s.checks.length} Confirmed
+          </b>
+        )}
         <b>EMA {s.ema}</b>
-        <b>VWAP</b>
+        {s.checks?.includes("VWAP") && <b>VWAP</b>}
         <b>RVOL {s.rvol}×</b>
-        <b>Breakout</b>
+        {s.checks?.includes("Breakout") && <b>Breakout</b>}
       </div>
       <Metrics
         names={["Entry Zone", "Stop", "Target", "Last Price at Signal"]}
@@ -147,11 +161,19 @@ function SignalCard({ s, act }: { s: Signal; act: (a: string) => void }) {
         ]}
       />
       <div className="row">
-        <button className="take" onClick={() => act("took_trade")}>
+        <button
+          disabled={!valid}
+          className="take"
+          onClick={() => act("took_trade")}
+        >
           <Check /> Took Trade
         </button>
-        <button onClick={() => act("skip")}>Skip</button>At {money(s.entry)} ·{" "}
-        {s.lot} units · Before costs · Not an order
+        <button disabled={!valid} onClick={() => act("skip")}>
+          Skip
+        </button>
+        At {money(s.entry)} · {s.lot} units · Before costs · Signal age{" "}
+        {Math.floor(age / 60)}:{String(age % 60).padStart(2, "0")} · Not an
+        order
       </div>
     </section>
   );
@@ -315,11 +337,16 @@ export default function Home() {
     try {
       if (!("Notification" in window) || !("serviceWorker" in navigator))
         throw Error("Desktop notifications unavailable");
-      if ((await Notification.requestPermission()) !== "granted")
+      if (!desktop && (await Notification.requestPermission()) !== "granted")
         throw Error("Notifications blocked in browser settings");
       const registration = await navigator.serviceWorker.ready;
+      const current = await registration.pushManager.getSubscription();
+      if (desktop && !current) {
+        notify(false);
+        return;
+      }
       const sub =
-        (await registration.pushManager.getSubscription()) ??
+        current ??
         (await registration.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: (await api<{ key: string }>("push/key")).key,

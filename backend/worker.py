@@ -47,7 +47,12 @@ def process(engine,uid,cid,params,event):
             if entry<=distance or entry%tick:
                 return
             lot=event["lot"]
-            snapshot=dict(q,contract=f'{event["symbol"]} {event["strike"]} {event["side"]}',
+            checks=["EMA","RVOL"]
+            if cfg.parameters.get("vwap_required",True):
+                checks.append("VWAP")
+            if cfg.parameters.get("breakout_required",True):
+                checks.append("Breakout")
+            snapshot=dict(q,checks=checks,contract=f'{event["symbol"]} {event["strike"]} {event["side"]}',
                 ema=f'{cfg.parameters["ema_fast"]}/{cfg.parameters["ema_slow"]}',rvol=round(event["ratio"],2),
                 tick=str(tick),end=event["end"],risk=cfg.parameters["risk_percent"])
             alert=create_alert(db,AlertInput(uid,cid,q["key"],key,"CALL" if event["side"]=="CE" else "PUT",

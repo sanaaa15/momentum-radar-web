@@ -83,15 +83,35 @@ def create_app():
                  .join(AlertSnapshot,AlertSnapshot.alert_id==Alert.id)
                  .outerjoin(AlertAction,AlertAction.alert_id==Alert.id)
                  .where(Alert.user_id==uid).order_by(Alert.triggered_at.desc()).limit(500))
-        return [dict(**{k:s.get(k) for k in ("rvol","ema","ltp","bid","ask","buy","sell","volume","ltq","bidQty","askQty")},
+        now=datetime.now(timezone.utc)
+        def state(a,action):
+            if action:
+                return {"skip":"Skipped","took_trade":"Traded"}[action]
+            if a.status!="active":
+                return a.status.title()
+            expiry=a.expires_at
+            if not expiry.tzinfo:
+                expiry=expiry.replace(tzinfo=timezone.utc)
+            return "Expired" if expiry<=now else "Snapshot"
+        return [dict(**{k:s.get(k) for k in ("checks","rvol","ema","ltp","bid","ask","buy","sell","volume","ltq","bidQty","askQty")},
+            expiresAt=a.expires_at if a.expires_at.tzinfo else a.expires_at.replace(tzinfo=timezone.utc),
             id=a.id,contract=s.get("contract") or a.instrument_key,direction=a.direction,
             time=a.triggered_at.replace(tzinfo=timezone.utc) if not a.triggered_at.tzinfo else a.triggered_at,
-            status={"skip":"Skipped","took_trade":"Traded"}.get(action,"Expired" if a.expires_at.replace(tzinfo=timezone.utc)<=datetime.now(timezone.utc) else "Snapshot"),
+            status=state(a,action),
             entry=float(a.entry_reference),low=float(a.entry_low),high=float(a.entry_high),stop=float(a.stop),target=float(a.target),lot=a.lot_size)
             for a,s,action in db.execute(query)]
 
     @app.post("/api/v1/alerts/{aid}/actions")
     def decide(aid: UUID, body: dict, owner=Depends(account)):
+        db,uid=owner
+        alert=db.scalar(select(Alert).filter_by(id=aid,user_id=uid).with_for_update())
+        if not alert:
+            raise HTTPException(404)
+        expiry=alert.expires_at
+        if not expiry.tzinfo:
+            expiry=expiry.replace(tzinfo=timezone.utc)
+        if alert.status!="active" or expiry<=datetime.now(timezone.utc):
+            raise HTTPException(409,"Signal no longer active")
         try:
             return {"action":record_action(*owner,aid,body.get("action","")).action}
         except LookupError:

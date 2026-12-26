@@ -55,7 +55,7 @@ def deliver(db):
         return True
     payload=dict(eventId=str(row.event_id),alertId=str(a.id),expiresAt=a.expires_at.astimezone(timezone.utc).isoformat(),
         title=f'{a.direction} {snapshot.get("contract",a.instrument_key)}',
-        body=f'Entry {a.entry_low:g}–{a.entry_high:g} · Stop {a.stop:g} · Target {a.target:g} · LTP {snapshot.get("ltp","—")} · 4/4')
+        body=f'Entry {a.entry_low:g}–{a.entry_high:g} · Stop {a.stop:g} · Target {a.target:g} · LTP {snapshot.get("ltp","—")}')
     row.attempts+=1
     try:
         webpush(subscription_info=dict(endpoint=sub.endpoint,keys=dict(auth=sub.auth,p256dh=sub.p256dh)),
