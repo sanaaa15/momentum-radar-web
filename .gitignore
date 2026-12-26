@@ -12,3 +12,5 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 /momentum-web/public/
+cloudflare/.wrangler/
+cloudflare/.dev.vars*

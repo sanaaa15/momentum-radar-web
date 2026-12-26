@@ -66,11 +66,13 @@ class Rules {
  direction(d){return d.qualified||'NO_SETUP'}
  accept(d){return d.ask_qty>=d.lot&&d.bid_qty>=d.lot}
 }
-async function run({token,config,date,live,capital,maxLots,fee,slippage}){
+async function run({token,config,date,live,capital,maxLots,fee,slippage},runtime=null){
  const api=new market.UpstoxApi(token)
  const session=await new market.Calendar(api).session(date)
  if(!session)throw Error('Closed')
- const lines=await market.universe(await api.master(),date,new market.Calendar(api))
+ const records=await api.master()
+ const lines=await market.universe(runtime?records.filter(r=>runtime.symbols.has(r.underlying_symbol)):records,date,new market.Calendar(api))
+ if(runtime&&lines.length!==runtime.symbols.size)throw Error('Incomplete universe')
  const rules=new Map(),bars=new Map()
  for(const info of lines){
   const key=info.future.key
@@ -78,7 +80,7 @@ async function run({token,config,date,live,capital,maxLots,fee,slippage}){
   rules.set(key,new Rules(config,history,date))
   bars.set(key,new Map(history.map(row=>parseBar(row,key,date,0)).filter(Boolean).map(b=>[b.start,b])))
  }
- const send=data=>process.stdout.write(JSON.stringify(data)+'\n')
+ const send=runtime?.send??(data=>process.stdout.write(JSON.stringify(data)+'\n'))
  if(live){
   const tracked=new Set()
   const scanner=new BrowserScanner(token,{api,paper:false,morningBrief:false,taken:()=>({}),strategy:i=>rules.get(i.future.key),
@@ -87,10 +89,11 @@ async function run({token,config,date,live,capital,maxLots,fee,slippage}){
    record:r=>{if(r.outcome==='ALERT'){
     const q=scanner.engine.lines.get(r.future).quotes.get(r.option)
     if(q?.optionBar&&q.volumeBar===r.bar&&q.ltp>0){tracked.add(q.key);send({...r,q})}
-   }},emit:state=>{if(state.status==='Token rejected')process.exit(1)},
-   onAuthError:()=>process.exit(1)})
-  await scanner.start()
-  return
+   }},emit:()=>{},
+   onAuthError:runtime?.reject??(()=>process.exit(1))})
+  await scanner.start(null,{lines,session})
+  if(!scanner.engine||scanner.day!==date){scanner.stop();throw Error('Scanner unavailable')}
+  return scanner
  }
  const signals=[]
  for(const info of lines){
@@ -147,8 +150,8 @@ function simulate({signals,bars,session,config,capital,maxLots,fee,slippage}){
  }
  return {session,events}
 }
-module.exports={Rules,simulate}
-if(require.main===module){
+module.exports={Rules,simulate,run}
+if(typeof process!=='undefined'&&process.stdin&&require.main===module){
  let input=''
  process.stdin.on('data',part=>input+=part)
  process.stdin.on('end',()=>run(JSON.parse(input)).catch(()=>process.exit(1)))

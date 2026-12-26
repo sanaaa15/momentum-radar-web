@@ -195,17 +195,17 @@
       this.timer=null;this.lastSocketMessage=0;this.authorizedUrl=null;this.brief=null
       this.lastSubscription=0
     }
-    async start(authorizedUrl=null){
+    async start(authorizedUrl=null,prepared=null){
       try{
         this.authorizedUrl=authorizedUrl||await this.api.authorize()
         if(!this.active)return
         this.status='Loading instruments';this.publish()
-        const session=await this.calendar.session(this.day)
+        const session=prepared?.session??await this.calendar.session(this.day)
         if(!this.active)return
         if(!session){this.status='Market closed';this.publish();return}
-        const records=await (this.strategy?this.api.webMaster():this.api.master())
+        const records=prepared?null:await (this.strategy?this.api.webMaster():this.api.master())
         if(!this.active)return
-        const info=await M.universe(records,this.day,this.calendar)
+        const info=prepared?.lines??await M.universe(records,this.day,this.calendar)
         if(!this.active)return
         if(!info.length)throw Error('No eligible instruments')
         this.info=info
