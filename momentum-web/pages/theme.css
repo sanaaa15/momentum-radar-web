@@ -419,3 +419,7 @@ button[aria-checked="true"] {
   background: #10b981;
   justify-content: flex-end;
 }
+.standby { text-align: center; padding: 42px 32px; }
+.standby-icon { width: 92px; height: 92px; display: grid; place-items: center; margin: 0 auto 16px; color: var(--indigo); font-size: 32px; border: 1px solid #d8d4ff; border-radius: 50%; background: #f2f0ff; }
+.standby h1 { margin-top: 16px; }
+.standby hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }

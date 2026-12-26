@@ -337,6 +337,7 @@ export default function Home() {
   const last = useRef<string | undefined>(undefined);
   async function desktopToggle() {
     try {
+      if (!origin) throw Error("Desktop notifications need the market service to be configured.");
       if (!("Notification" in window) || !("serviceWorker" in navigator))
         throw Error("Desktop notifications unavailable");
       if (!desktop && (await Notification.requestPermission()) !== "granted")
@@ -356,6 +357,7 @@ export default function Home() {
       await api("push/subscriptions", { ...sub.toJSON(), inactive: desktop });
       if (desktop) await sub.unsubscribe();
       notify(!desktop);
+      warn("");
     } catch (e) {
       warn((e as Error).message);
     }
@@ -365,11 +367,15 @@ export default function Home() {
     [popup, show] = useState<Signal>(),
     [modal, toggle] = useState(""),
     [error, warn] = useState(""),
-    [connected, connect] = useState(false);
+    [connected, connect] = useState(false),
+    [market, setMarket] = useState("unknown"),
+    [brokerKnown, setBrokerKnown] = useState(false);
   async function refresh() {
     try {
-      const state = await api<{ connected: boolean }>("broker/status");
+      const state = await api<{ connected: boolean; market?: string }>("broker/status");
       connect(state.connected);
+      setBrokerKnown(true);
+      setMarket(state.market === "closed" ? "closed" : state.market === "open" ? "open" : "unknown");
       if (!state.connected) { go("Alerts"); toggle("Connect"); }
       else toggle(current => current === "Connect" ? "" : current);
       const rows = await api<Signal[]>("alerts");
@@ -458,14 +464,25 @@ export default function Home() {
           role="switch"
           aria-checked={desktop}
           onClick={desktopToggle}
-          disabled={!origin}
         >
           <span />
         </button>
       </header>
       <main>
         {error && <p role="alert">{error}</p>}
-        {tab === "Alerts" ? (
+        {tab === "Alerts" && market === "closed" ? (
+          <section className="standby">
+            <div className="standby-icon" aria-hidden="true">Ⅱ</div>
+            <b>No New Alerts</b>
+            <h1>Radar on Standby</h1>
+            <p>The market is closed. Momentum scanning will resume when the next trading session begins.</p>
+            <hr />
+            <p>Next Trading Session</p>
+            <strong>Check exchange calendar</strong>
+            {desktop && <p>Desktop Notifications Enabled</p>}
+            <button onClick={() => toggle("History")}>View Alert History</button>
+          </section>
+        ) : tab === "Alerts" ? (
           <>
             <h1>Live Momentum Alerts</h1>Confirmed signals · Times in IST
             <div className="grid">
@@ -494,7 +511,7 @@ export default function Home() {
         )}
       </main>
       {modal && (
-        <Modal drawer={modal === "History"} locked={modal === "Connect" && !connected} close={() => toggle("")}>
+        <Modal drawer={modal === "History"} locked={modal === "Connect" && brokerKnown && !connected} close={() => toggle("")}>
           {modal === "History" ? (
             <History items={items} full open={show} />
           ) : (
