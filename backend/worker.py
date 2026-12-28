@@ -118,9 +118,11 @@ async def run():
             continue
         uid,cid,config,encrypted=state
         proc=await asyncio.create_subprocess_exec("node","backend/session.cjs",stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
+            stdout=asyncio.subprocess.PIPE,stderr=None)
         try:
-            proc.stdin.write(json.dumps(dict(token=vault.decrypt(encrypted).decode(),date=str(day.date()),live=True,config=config)).encode())
+            watchlist=os.getenv("SCANNER_WATCHLIST")
+            proc.stdin.write(json.dumps(dict(token=vault.decrypt(encrypted).decode(),date=str(day.date()),live=True,config=config,
+                watchlist=watchlist.split(",") if watchlist else None)).encode())
             await proc.stdin.drain()
             proc.stdin.close()
             check=0

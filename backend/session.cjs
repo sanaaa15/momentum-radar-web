@@ -66,33 +66,65 @@ class Rules {
  direction(d){return d.qualified||'NO_SETUP'}
  accept(d){return d.ask_qty>=d.lot&&d.bid_qty>=d.lot}
 }
-async function run({token,config,date,live,capital,maxLots,fee,slippage},runtime=null){
+async function run({token,config,date,live,capital,maxLots,fee,slippage,watchlist},runtime=null){
  const api=new market.UpstoxApi(token)
  const session=await new market.Calendar(api).session(date)
  if(!session)throw Error('Closed')
  const records=await api.master()
- const lines=await market.universe(runtime?records.filter(r=>runtime.symbols.has(r.underlying_symbol)):records,date,new market.Calendar(api))
+ const symbols=runtime?.symbols??(watchlist?new Set(watchlist):null)
+ const lines=await market.universe(symbols?records.filter(r=>symbols.has(r.underlying_symbol)):records,date,new market.Calendar(api))
  if(runtime&&lines.length!==runtime.symbols.size)throw Error('Incomplete universe')
  const rules=new Map(),bars=new Map()
- for(const info of lines){
+ let warmed=0
+ if(live){
+  for(const info of lines){
+   const pending=[]
+   rules.set(info.future.key,{
+    ready:null,
+    observe(d){if(this.ready)this.ready.observe(d);else if(pending.length<400)pending.push({...d})},
+    direction(d){return this.ready?this.ready.direction(d):'NO_SETUP'},
+    accept(d){return this.ready?this.ready.accept(d):false},
+    warm(history){
+     const next=new Rules(config,history,date)
+     for(const d of pending)next.observe(d)
+     pending.length=0
+     this.ready=next
+    }
+   })
+  }
+ }else for(const info of lines){
   const key=info.future.key
-  const history=await api.history(key,'minutes',addDays(date,-22),live?addDays(date,-1):date)
+  const history=await api.history(key,'minutes',live?addDays(date,-1):date,addDays(date,-22))
   rules.set(key,new Rules(config,history,date))
   bars.set(key,new Map(history.map(row=>parseBar(row,key,date,0)).filter(Boolean).map(b=>[b.start,b])))
  }
  const send=runtime?.send??(data=>process.stdout.write(JSON.stringify(data)+'\n'))
  if(live){
   const tracked=new Set()
+  let previousStatus
   const scanner=new BrowserScanner(token,{api,paper:false,morningBrief:false,taken:()=>({}),strategy:i=>rules.get(i.future.key),
+   feedEvent:(event,code)=>console.error('WebSocket:',event,typeof code==='string'&&/^[A-Z0-9_]+$/.test(code)?code:''),
    onReady:engine=>{engine.tracked=tracked},
    observeQuote:q=>{if(tracked.has(q.key))send(q)},
    record:r=>{if(r.outcome==='ALERT'){
     const q=scanner.engine.lines.get(r.future).quotes.get(r.option)
     if(q?.optionBar&&q.volumeBar===r.bar&&q.ltp>0){tracked.add(q.key);send({...r,q})}
-   }},emit:()=>{},
+   }},emit:state=>{if(state.status!==previousStatus){previousStatus=state.status;console.error('Feed status:',state.status)}},
    onAuthError:runtime?.reject??(()=>process.exit(1))})
   await scanner.start(null,{lines,session})
   if(!scanner.engine||scanner.day!==date){scanner.stop();throw Error('Scanner unavailable')}
+  ;(async()=>{
+   for(const info of lines){
+    if(!scanner.active)break
+    try{
+     const history=await api.history(info.future.key,'minutes',addDays(date,-1),addDays(date,-22))
+     rules.get(info.future.key).warm(history)
+     if(++warmed%25===0||warmed===lines.length)console.error('Indicator warmup',warmed,'of',lines.length)
+    }catch(error){
+     console.error('Indicator warmup failed',Number.isInteger(error?.status)?'HTTP '+error.status:'internal error')
+    }
+   }
+  })().catch(()=>console.error('Indicator warmup interrupted'))
   return scanner
  }
  const signals=[]
@@ -152,7 +184,14 @@ function simulate({signals,bars,session,config,capital,maxLots,fee,slippage}){
 }
 module.exports={Rules,simulate,run}
 if(typeof process!=='undefined'&&process.stdin&&require.main===module){
+ const NodeWebSocket=module.require('ws')
+ globalThis.WebSocket=class extends NodeWebSocket {
+  constructor(url){super(url,{followRedirects:true,headers:{'User-Agent':'MomentumRadar/1.0'}})}
+ }
  let input=''
  process.stdin.on('data',part=>input+=part)
- process.stdin.on('end',()=>run(JSON.parse(input)).catch(()=>process.exit(1)))
+ process.stdin.on('end',()=>run(JSON.parse(input)).catch(error=>{
+  console.error('Scanner startup failed',Number.isInteger(error?.status)?'HTTP '+error.status:'internal error')
+  process.exit(1)
+ }))
 }

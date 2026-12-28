@@ -181,11 +181,11 @@
     }))
   }
   class BrowserScanner{
-    constructor(token,{emit,record,taken,storage,api=null,WebSocketClass=WebSocket,onAuthError=()=>{},paper=true,morningBrief=true,strategy=null,onReady=()=>{},observeQuote=null}){
+    constructor(token,{emit,record,taken,storage,api=null,WebSocketClass=WebSocket,onAuthError=()=>{},paper=true,morningBrief=true,strategy=null,onReady=()=>{},observeQuote=null,feedEvent=()=>{}}){
       this.api=api||new UpstoxApi(token);this.emit=emit;this.record=record;this.taken=taken
       this.storage=storage;this.WebSocketClass=WebSocketClass;this.onAuthError=onAuthError
       this.paper=paper;this.morningBrief=morningBrief
-      this.strategy=strategy;this.onReady=onReady
+      this.strategy=strategy;this.onReady=onReady;this.feedEvent=feedEvent
       this.observeQuote=observeQuote
       this.calendar=new Calendar(this.api);this.day=dayOf(Date.now())
       this.status='Checking token';this.active=true;this.engine=null;this.socket=null;this.connecting=false
@@ -269,7 +269,7 @@
         const ws=new this.WebSocketClass(uri)
         this.socket=ws;this.subscribed.clear();this.engine.reset();this.lastSocketMessage=Date.now()
         ws.binaryType='arraybuffer'
-        ws.onopen=()=>{if(this.active&&this.socket===ws)this.updateSubscriptions(true)}
+        ws.onopen=()=>{if(this.active&&this.socket===ws){this.socketForbidden=false;this.feedEvent('connected');this.updateSubscriptions(true)}}
         ws.onmessage=event=>{
           if(!this.active||this.socket!==ws)return
           this.lastSocketMessage=Date.now()
@@ -278,10 +278,18 @@
             this.updateSubscriptions()
           }catch{this.record({reason:'INVALID_FEED_PACKET',received:Date.now()})}
         }
-        ws.onerror=()=>{if(this.socket===ws)ws.close()}
+        ws.onerror=e=>{
+          const text=String(e?.message??e?.error?.message??'').toLowerCase()
+          const kind=text.includes('certificate')?'TLS':text.includes('403')?'HTTP_403':text.includes('401')?'HTTP_401':
+            text.includes('socket')?'SOCKET':text.includes('fetch')?'FETCH':text?'OTHER':'NO_DETAILS'
+          if(kind==='HTTP_403'||kind==='HTTP_401')this.socketForbidden=true
+          this.feedEvent('error',kind)
+          if(this.socket===ws)ws.close()
+        }
         ws.onclose=()=>{
           if(this.socket!==ws)return
-          this.socket=null;this.subscribed.clear();this.engine.reset();this.nextConnect=Date.now()+5000
+          this.feedEvent('closed')
+          this.socket=null;this.subscribed.clear();this.engine.reset();this.nextConnect=Date.now()+(this.socketForbidden?60000:5000)
           this.publish()
         }
       }catch(error){

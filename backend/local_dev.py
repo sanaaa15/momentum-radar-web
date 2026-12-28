@@ -3,6 +3,9 @@ import os
 import secrets
 from pathlib import Path
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives import serialization
+import base64
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from alembic import command
@@ -10,6 +13,15 @@ from alembic.config import Config
 from backend.models import User
 
 root = Path(__file__).resolve().parent.parent
+vapid_file = root / ".vapid-local.pem"
+if not vapid_file.exists():
+    key = ec.generate_private_key(ec.SECP256R1())
+    vapid_file.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+key = serialization.load_pem_private_key(vapid_file.read_bytes(), password=None)
+public = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+os.environ["VAPID_PUBLIC_KEY"] = base64.urlsafe_b64encode(public).rstrip(b"=").decode()
+os.environ["VAPID_PRIVATE_KEY"] = str(vapid_file)
+os.environ["VAPID_SUBJECT"] = "https://momentum-radar-web.pages.dev"
 secret_file = root / ".env.local"
 if not secret_file.exists():
     secret_file.write_text("SESSION_SECRET=" + secrets.token_urlsafe(32) + "\nTOKEN_ENCRYPTION_KEY=" + Fernet.generate_key().decode() + "\n")
