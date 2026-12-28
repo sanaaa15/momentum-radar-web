@@ -120,12 +120,15 @@ async def run():
         if not state or not 8<=day.hour<=15:
             continue
         uid,cid,config,encrypted=state
+        with Session(engine) as db:
+            tracked=list(db.scalars(select(PaperTrade.instrument_key).where(
+                PaperTrade.user_id==uid,PaperTrade.status.in_(["pending","open"]))))
         proc=await asyncio.create_subprocess_exec("node","backend/session.cjs",stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,stderr=None)
         try:
             watchlist=os.getenv("SCANNER_WATCHLIST")
             proc.stdin.write(json.dumps(dict(token=vault.decrypt(encrypted).decode(),date=str(day.date()),live=True,config=config,
-                watchlist=watchlist.split(",") if watchlist else None)).encode())
+                watchlist=watchlist.split(",") if watchlist else None,tracked=tracked)).encode())
             await proc.stdin.drain()
             proc.stdin.close()
             check=0

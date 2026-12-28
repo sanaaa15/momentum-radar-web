@@ -66,7 +66,7 @@ class Rules {
  direction(d){return d.qualified||'NO_SETUP'}
  accept(d){return d.ask_qty>=d.lot&&d.bid_qty>=d.lot}
 }
-async function run({token,config,date,live,capital,maxLots,fee,slippage,watchlist},runtime=null){
+async function run({token,config,date,live,capital,maxLots,fee,slippage,watchlist,tracked:existingTracked},runtime=null){
  const api=new market.UpstoxApi(token)
  const session=await new market.Calendar(api).session(date)
  if(!session)throw Error('Closed')
@@ -100,12 +100,15 @@ async function run({token,config,date,live,capital,maxLots,fee,slippage,watchlis
  }
  const send=runtime?.send??(data=>process.stdout.write(JSON.stringify(data)+'\n'))
  if(live){
-  const tracked=new Set()
-  let previousStatus
+  const tracked=new Set(existingTracked||[])
+  let previousStatus,seenTrackedQuote=false
   const scanner=new BrowserScanner(token,{api,paper:false,morningBrief:false,taken:()=>({}),strategy:i=>rules.get(i.future.key),
    feedEvent:(event,code)=>console.error('WebSocket:',event,typeof code==='string'&&/^[A-Z0-9_]+$/.test(code)?code:''),
    onReady:engine=>{engine.tracked=tracked},
-   observeQuote:q=>{if(tracked.has(q.key))send(q)},
+   observeQuote:q=>{if(tracked.has(q.key)){
+    if(!seenTrackedQuote){seenTrackedQuote=true;console.error('Receiving tracked position quotes')}
+    send(q)
+   }},
    record:r=>{if(r.outcome==='ALERT'){
     const q=scanner.engine.lines.get(r.future).quotes.get(r.option)
     if(q?.optionBar&&q.volumeBar===r.bar&&q.ltp>0){tracked.add(q.key);send({...r,q})}
