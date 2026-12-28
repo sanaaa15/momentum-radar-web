@@ -3,6 +3,7 @@
 node_modules/
 .venv/
 .next/
+.next-local-*/
 out/
 *.tsbuildinfo
 !.env.example

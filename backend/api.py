@@ -154,7 +154,7 @@ def create_app():
                     return float(sum(f.quantity*f.price for f in legs)/sum(f.quantity for f in legs)) if legs else None
                 rows.append(dict(id=t.id,contract=(snapshot.market_conditions.get("contract") if snapshot else None) or t.instrument_key,status="Skipped" if t.status=="rejected" else t.status.title(),
                     quantity=sum(f.quantity for f in fills if f.side=="BUY"),net=float(t.realized_pnl),
-                    entry=price("BUY"),exit=price("SELL"),fees=float(sum(f.fees for f in fills))))
+                    entry=price("BUY"),exit=price("SELL"),fees=float(sum(f.fees for f in fills)),reason=t.reason))
         return {"cash":float(acc.cash) if acc else None,"trades":rows}
     from backend.replay import install
     install(app,account,vault,engine)

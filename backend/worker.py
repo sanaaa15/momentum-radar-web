@@ -24,6 +24,16 @@ def utc(value):
 def number(value):
     return D(str(value))
 
+def expire_pending(engine, uid):
+    now=datetime.now(timezone.utc)
+    with Session(engine) as db, db.begin():
+        rows=db.scalars(select(PaperTrade).join(Alert,Alert.id==PaperTrade.alert_id)
+            .where(PaperTrade.user_id==uid,PaperTrade.status=="pending",Alert.expires_at<=now)
+            .with_for_update()).all()
+        for trade in rows:
+            trade.status="rejected"
+            trade.reason="Entry window expired without a fill"
+
 
 def process(engine,uid,cid,params,event):
     q=event.get("q",event)
@@ -78,6 +88,7 @@ def process(engine,uid,cid,params,event):
             if buying:
                 if now>=utc(a.expires_at):
                     t.status="rejected"
+                    t.reason="Entry window expired"
                     continue
                 if (instant(q["at"])-utc(a.triggered_at)).total_seconds()<.25:
                     continue
@@ -87,6 +98,7 @@ def process(engine,uid,cid,params,event):
                 qty=lot*min(params["maxLots"],int(budget//((book.ask-a.stop+2*tick*model.slippage_ticks)*lot)))
                 if qty<=0:
                     t.status="rejected"
+                    t.reason="One lot exceeds the risk budget"
                     continue
             else:
                 if a.stop<book.bid<a.target and now<instant(s["end"])-timedelta(minutes=15):
@@ -98,6 +110,7 @@ def process(engine,uid,cid,params,event):
                 record_fill(db,user_id=uid,account_id=account.id,trade_id=t.id,event_id=uuid.uuid5(t.id,str(q["at"])),fill=estimate.fill,filled_at=book.received_at)
             elif buying:
                 t.status="rejected"
+                t.reason=estimate.reason.replace("_"," ").capitalize()
 
 
 def current(engine):
@@ -137,6 +150,7 @@ async def run():
                 if now.timestamp()>=check:
                     if now.hour>=16 or await asyncio.to_thread(current,engine)!=state:
                         break
+                    await asyncio.to_thread(expire_pending,engine,uid)
                     check=now.timestamp()+5
                 try:
                     line=await asyncio.wait_for(proc.stdout.readline(),5)

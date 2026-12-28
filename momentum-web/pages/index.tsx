@@ -7,6 +7,7 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   if (!origin) throw Error("Market service is not configured.");
   const res = await fetch(origin + "/api/v1/" + path, {
     credentials: "include",
+    cache: "no-store",
     headers: { "Content-Type": "application/json" },
     method: body ? "POST" : "GET",
     body: JSON.stringify(body),
@@ -54,7 +55,7 @@ type Trade = {
   exit: number;
   quantity: number;
   fees: number;
-  reason: string;
+  reason: string | null;
 };
 const fmt = (v: number) =>
   v == null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 4 });
@@ -822,7 +823,7 @@ function Trades({ replay, warn }: { replay: boolean; warn: Warn }) {
       <div className="kpi">
         <Metrics
           names={[
-            "Net P&L",
+            "Realized P&L",
             "Cash",
             "Closed Trades",
             "Wins / Losses",
@@ -862,12 +863,12 @@ function Trades({ replay, warn }: { replay: boolean; warn: Warn }) {
       {visible.map((t) => (
         <details key={t.id}>
           <summary>
-            <b className={t.net < 0 ? "PUT" : "CALL"}>{money(t.net)}</b>
+            <b className={t.net < 0 ? "PUT" : "CALL"}>{t.status === "Closed" ? money(t.net) : t.status === "Open" ? "Open" : "—"}</b>
             <strong>{t.contract}</strong>
             {t.status} · Entry {money(t.entry)} · Exit {money(t.exit)}
             <b className="accent">Signal Details</b>
           </summary>
-          Quantity {t.quantity} · Fees {money(t.fees)} · {t.reason}
+          Quantity {t.quantity} · Fees {money(t.fees)}{t.reason ? " · " + t.reason : t.status === "Skipped" ? " · Reason was not recorded" : ""}
         </details>
       ))}
       {!visible.length && <p>No matching trades.</p>}

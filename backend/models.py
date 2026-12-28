@@ -156,6 +156,7 @@ class PaperTrade(Base):
     alert_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     instrument_key: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    reason: Mapped[str | None] = mapped_column(String(128), nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     cost_basis: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False, server_default="0")
     realized_pnl: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False, server_default="0")

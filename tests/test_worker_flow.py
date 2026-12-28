@@ -8,7 +8,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import Session
 from backend.models import User, StrategyConfig, PaperAccount, PaperTrade, PaperFill, Alert
-from backend.worker import process
+from backend.worker import process, expire_pending
 
 
 def test_signal_to_paper_fills_reconciles_in_isolated_database(tmp_path):
@@ -43,3 +43,21 @@ def test_signal_to_paper_fills_reconciles_in_isolated_database(tmp_path):
         expected=Decimal("100000")-fills[0].price*fills[0].quantity-fills[0].fees+fills[1].price*fills[1].quantity-fills[1].fees
         assert account.cash == expected
         assert trade.realized_pnl == expected-Decimal("100000")
+    event["future"]="TEST|SECOND"
+    event["q"]=dict(quote(now-1200,99.95,100),key="TEST|EXPENSIVE")
+    event["lot"]=1000
+    process(engine,user,config,params,event)
+    process(engine,user,config,params,dict(quote(now-700,99.95,100),key="TEST|EXPENSIVE",bidQty=2000,askQty=2000))
+    with Session(engine) as db:
+        skipped=db.scalar(select(PaperTrade).filter_by(instrument_key="TEST|EXPENSIVE"))
+        assert skipped.status == "rejected"
+        assert skipped.reason == "One lot exceeds the risk budget"
+    with Session(engine) as db,db.begin():
+        skipped=db.scalar(select(PaperTrade).filter_by(instrument_key="TEST|EXPENSIVE"))
+        skipped.status="pending"
+        db.get(Alert,skipped.alert_id).expires_at=datetime.fromtimestamp((now-100)/1000,timezone.utc)
+    expire_pending(engine,user)
+    with Session(engine) as db:
+        skipped=db.scalar(select(PaperTrade).filter_by(instrument_key="TEST|EXPENSIVE"))
+        assert skipped.status == "rejected"
+        assert skipped.reason == "Entry window expired without a fill"
