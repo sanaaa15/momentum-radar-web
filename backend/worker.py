@@ -17,6 +17,9 @@ from backend.replay import settings,IST
 def instant(ms):
     return datetime.fromtimestamp(ms/1000,timezone.utc)
 
+def utc(value):
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
 
 def number(value):
     return D(str(value))
@@ -73,10 +76,10 @@ def process(engine,uid,cid,params,event):
             model=ExecutionAssumptions(tick,params["slippage"],number(params["fee"]),D(0),timedelta(seconds=3))
             book=Book(q["key"],number(q["bid"]),number(q["ask"]),q["bidQty"],q["askQty"],instant(q["at"]),instant(q["available"]))
             if buying:
-                if now>=a.expires_at.astimezone(timezone.utc):
+                if now>=utc(a.expires_at):
                     t.status="rejected"
                     continue
-                if (instant(q["at"])-a.triggered_at.astimezone(timezone.utc)).total_seconds()<.25:
+                if (instant(q["at"])-utc(a.triggered_at)).total_seconds()<.25:
                     continue
                 if not a.entry_low<=book.ask<=a.entry_high or 2*(book.ask-book.bid)>D(".02")*(book.bid+book.ask):
                     continue

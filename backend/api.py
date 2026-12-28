@@ -148,10 +148,11 @@ def create_app():
         if acc:
             for t in db.scalars(select(PaperTrade).filter_by(account_id=acc.id).order_by(PaperTrade.created_at.desc())):
                 fills=list(db.scalars(select(PaperFill).filter_by(trade_id=t.id)))
+                snapshot=db.get(AlertSnapshot,t.alert_id)
                 def price(side):
                     legs=[f for f in fills if f.side==side]
                     return float(sum(f.quantity*f.price for f in legs)/sum(f.quantity for f in legs)) if legs else None
-                rows.append(dict(id=t.id,contract=t.instrument_key,status="Skipped" if t.status=="rejected" else t.status.title(),
+                rows.append(dict(id=t.id,contract=(snapshot.market_conditions.get("contract") if snapshot else None) or t.instrument_key,status="Skipped" if t.status=="rejected" else t.status.title(),
                     quantity=sum(f.quantity for f in fills if f.side=="BUY"),net=float(t.realized_pnl),
                     entry=price("BUY"),exit=price("SELL"),fees=float(sum(f.fees for f in fills))))
         return {"cash":float(acc.cash) if acc else None,"trades":rows}

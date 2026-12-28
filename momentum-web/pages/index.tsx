@@ -736,7 +736,11 @@ function Trades({ replay, warn }: { replay: boolean; warn: Warn }) {
     }
   }
   useEffect(() => {
-    if (!replay) request("");
+    if (!replay) {
+      request("");
+      const timer=setInterval(()=>request(""),5000);
+      return ()=>clearInterval(timer);
+    }
   }, []);
   const visible = rows.filter(
     (t) =>
