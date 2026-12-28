@@ -179,7 +179,9 @@ function simulate({signals,bars,session,config,capital,maxLots,fee,slippage}){
    const quantity=s.lot*Math.floor(Math.min(maxLots,prior.v/s.lot,(cash-fee)/(entry*s.lot),(capital*config.risk_percent/100-2*fee)/(distance*s.lot)))
    if(quantity<=0||entry<=distance){t.reason='Risk or cash limit';continue}
    cash-=entry*quantity+fee
-   Object.assign(t,{entry,quantity,distance,stop:entry-distance,target:entry+2*distance,status:'Open',fees:fee,reason:''})
+   const targetDistance=Number.isInteger(config.research_target_ticks)&&config.research_target_ticks>0
+    ?config.research_target_ticks*s.tick:2*distance
+   Object.assign(t,{entry,quantity,distance,stop:entry-distance,target:entry+targetDistance,status:'Open',fees:fee,reason:''})
   }
   if(changed)events.push({now,cash:+cash.toFixed(2),trades:structuredClone(rows)})
  }

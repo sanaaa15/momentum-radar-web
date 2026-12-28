@@ -18,3 +18,14 @@ test('ambiguous next bar exits at stop, with no future event in opening frame',(
  assert.equal(result.events[1].trades[0].reason,'Stop')
  assert.equal(result.events[1].cash,9994)
 })
+test('research target changes only the exit objective while costs remain applied',()=>{
+ const base={session:{start:0,end:180000},signals:[{option:'o',symbol:'A',side:'CE',strike:10,decision:60000,tick:1,lot:1}],
+ bars:new Map([['o',new Map([[0,{h:12,l:10,v:100}],[60000,{o:12,l:11,h:14,c:13,v:100}],[120000,{o:13,l:12,h:18,c:17,v:100}]])]]),
+ config:{risk_percent:10},capital:10000,maxLots:1,fee:1,slippage:1}
+ const standard=simulate(base).events.at(-1).trades[0]
+ const faster=simulate({...base,config:{...base.config,research_target_ticks:1}}).events.at(-1).trades[0]
+ assert.equal(standard.target,19)
+ assert.equal(faster.target,14)
+ assert.equal(faster.net,-2)
+ assert.equal(faster.fees,2)
+})
