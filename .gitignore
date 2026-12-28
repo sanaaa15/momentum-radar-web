@@ -17,3 +17,4 @@ cloudflare/.wrangler/
 cloudflare/.dev.vars*
 local-radar.db*
 .vapid-local.pem
+.research-data/
