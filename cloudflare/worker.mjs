@@ -2,12 +2,18 @@ import { DurableObject } from "cloudflare:workers";
 import session from "../backend/session.cjs";
 import { Supervisor, inWindow } from "./lifecycle.mjs";
 import { authorized } from "./auth.mjs";
+import { snapshot } from "./alerts.mjs";
 
 export class MarketScanner extends DurableObject {
   supervisor = new Supervisor();
   async status() {
     const health = await this.ctx.storage.get("health");
     return {connected: !!this.env.UPSTOX_ACCESS_TOKEN, feed: health?.status ?? "unknown", checkedAt: health?.at ?? null};
+  }
+  async alerts() {
+    const rows=await this.ctx.storage.list({prefix:"alert:",reverse:true,limit:500});
+    return [...rows].map(([key,value])=>snapshot(key,value)).filter(Boolean)
+      .sort((a,b)=>Date.parse(b.time)-Date.parse(a.time));
   }
   async alarm() {
     await this.pulse();
@@ -96,8 +102,9 @@ export default {
       return new Response("Authentication required",{status:401,headers});
     }
     if (request.method !== "GET") return new Response(null,{status:405,headers});
-    if (new URL(request.url).pathname !== "/api/v1/broker/status") return new Response(null,{status:404,headers});
+    const path = new URL(request.url).pathname;
+    if (!["/api/v1/broker/status","/api/v1/alerts"].includes(path)) return new Response(null,{status:404,headers});
     const stub = env.SCANNER.get(env.SCANNER.idFromName("owner"));
-    return Response.json(await stub.status(),{headers});
+    return Response.json(path.endsWith("/alerts") ? await stub.alerts() : await stub.status(),{headers});
   },
 };
