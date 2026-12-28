@@ -159,4 +159,7 @@ def create_app():
     install(app,account,vault,engine)
     from backend.push import install as install_push
     install_push(app,account)
+    if os.getenv("LOCAL_STATIC_DIR"):
+        from fastapi.staticfiles import StaticFiles
+        app.mount("/", StaticFiles(directory=os.environ["LOCAL_STATIC_DIR"], html=True), name="local-dashboard")
     return app

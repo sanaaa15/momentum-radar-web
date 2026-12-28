@@ -1,6 +1,6 @@
 import { mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
 const api = process.env.NEXT_PUBLIC_API_ORIGIN;
-if (api && (!api.startsWith("https://") || new URL(api).origin !== api))
+if (api && ((!api.startsWith("https://") && api !== "http://127.0.0.1:8912") || new URL(api).origin !== api))
   throw Error("Expected HTTPS API origin without trailing slash");
 await mkdir("public", { recursive: true });
 await copyFile("notifications.js", "public/notifications.js");
