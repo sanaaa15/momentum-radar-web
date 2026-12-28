@@ -1,0 +1,8 @@
+{
+  "name": "momentum-radar-simulation",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-03-25",
+  "durable_objects": { "bindings": [{ "name": "SIMULATION", "class_name": "Simulation" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Simulation"] }],
+  "secrets": { "required": ["SIMULATION_API_TOKEN"] }
+}
