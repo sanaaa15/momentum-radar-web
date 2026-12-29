@@ -4,6 +4,9 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve("out");
+const cataloguePath = path.join(root, "nse-contracts.json.gz");
+assert.ok(fs.existsSync(cataloguePath), "build must ship the local NSE instrument fallback");
+assert.equal(fs.readFileSync(cataloguePath)[0], 0x1f, "instrument fallback must be gzip data");
 const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, "http://localhost").pathname;
   const file = path.join(root, pathname === "/" ? "index.html" : pathname);
