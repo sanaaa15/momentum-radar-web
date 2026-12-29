@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const M=require('../chrome-extension/market-api.js')
 const E=require('../chrome-extension/signal-engine.js')
 const {decodeFeed}=require('../chrome-extension/feed-codec.js')
-const {SessionEngine}=require('../chrome-extension/browser-scanner.js')
+const {SessionEngine,BrowserScanner}=require('../chrome-extension/browser-scanner.js')
 const {encryptToken,decryptToken}=require('../chrome-extension/browser-storage.js')
 const {parseKiteMaster}=require('../chrome-extension/kite-links.js')
 
@@ -21,6 +21,19 @@ function ready(){
   for(let i=0;i<29;i++)assert.equal(scanner.evaluate(bar(i),bar(i).available,null,new Map(),true).reason,'HISTORY_ONLY')
   return scanner
 }
+
+test('dual-regime scanner starts its historical brief and opening-profile load',async()=>{
+  const scanner=new BrowserScanner('test-token',{emit:()=>{},record:()=>{},taken:()=>({}),
+    storage:null,strategy:new E.DualRegimeStrategy()})
+  let loads=0
+  scanner.engine={session:{start:Date.now()-M.MIN,end:Date.now()+60*M.MIN},open:false,
+    stopTick:()=>{},snapshot:now=>({now,status:'Scanning',rows:[],risks:[]})}
+  scanner.loadHistory=async()=>{loads++}
+  scanner.publish=()=>{}
+  await scanner.tick()
+  assert.equal(loads,1)
+  scanner.stop()
+})
 
 test('browser API calls fetch with the required global receiver',async()=>{
   const original=globalThis.fetch

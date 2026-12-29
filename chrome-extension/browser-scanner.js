@@ -265,7 +265,7 @@
     async tick(){
       if(!this.active||!this.engine)return
       const now=Date.now(),session=this.engine.session
-      if(!this.strategy&&!this.profileStarted&&minuteOf(now)>=490){
+      if(!this.profileStarted&&minuteOf(now)>=490){
         this.profileStarted=true
         this.loadHistory().catch(()=>{this.historyDone=true;this.refreshBrief()})
       }
