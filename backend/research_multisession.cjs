@@ -5,6 +5,7 @@ const M=require('../chrome-extension/market-api.js')
 const {Scanner}=require('../chrome-extension/signal-engine.js')
 const {Rules}=require('./session.cjs')
 const WebStrategy=require('../momentum-web/strategy.js')
+const {estimatedOptionFee}=require('./research_costs.cjs')
 const {MIN,dayOf,addDays,parseBar,openingProfile,UpstoxApi,Calendar,universe}=M
 
 const variants={
@@ -45,9 +46,11 @@ function summarize(trades,startCash=100000){
   maxRealizedDrawdown:+maxDrawdown.toFixed(2),unresolved:trades.filter(t=>t.state==='open').length,
   skipped:trades.filter(t=>t.state==='skipped').length,skipReasons}
 }
-function simulateDay(day,session,signals,futures,options,variant,cash){
- const positions=[],trades=[],marks=[],fee=20,maxLots=1
- let unmarkedMinutes=0
+function simulateDay(day,session,signals,futures,options,variant,cash,feeMode='flat'){
+ const positions=[],trades=[],marks=[],maxLots=1
+ const dayStartCash=cash
+ let realizedToday=0
+ let unmarkedMinutes=0,peakOpen=0
  const grouped=new Map()
  for(const s of signals){if(!grouped.has(s.decision))grouped.set(s.decision,[]);grouped.get(s.decision).push(s)}
  for(let now=session.start+MIN;now<=session.end;now+=MIN){
@@ -81,41 +84,63 @@ function simulateDay(day,session,signals,futures,options,variant,cash){
     }
    }
    if(reason&&Number.isFinite(price)&&price>0){
-    t.exit=price;t.closed=now;t.state='closed';t.reason=reason;t.fees+=fee
+    const exitFee=estimatedOptionFee(price*t.quantity,'SELL',feeMode)
+    t.exit=price;t.closed=now;t.state='closed';t.reason=reason;t.fees+=exitFee
     t.net=+((price-t.entry)*t.quantity-t.fees).toFixed(2)
-    cash+=price*t.quantity-fee
+    cash+=price*t.quantity-exitFee;realizedToday+=t.net
    }
   }
   for(const s of (grouped.get(now)||[]).sort((a,b)=>a.symbol.localeCompare(b.symbol))){
    const t={symbol:s.symbol,option:s.option,future:s.future,side:s.side,state:'skipped',decision:now,reason:'missing option candle'}
    trades.push(t)
+   if(variant.guard&&realizedToday<=-dayStartCash*.02){t.reason='daily realized loss guard';continue}
+   if(variant.guard&&positions.some(p=>p.state==='open')){t.reason='one position limit';continue}
+   if(variant.minRvol&&!(s.ratio>=variant.minRvol)){t.reason='research volume threshold';continue}
+   if(variant.minBody&&!(s.body*(s.side==='CE'?1:-1)>=variant.minBody)){t.reason='research candle strength';continue}
    if(variant.kind==='web'&&!s.strong){t.reason='earlier web confirmation';continue}
    const bars=options.get(s.option),prior=bars?.get(now-MIN),next=bars?.get(now)
    if(!prior||!next||!(next.o>0))continue
    if(!(prior.v>=s.lot)){t.reason='prior volume below one lot';continue}
    if(variant.kind==='web'&&!WebStrategy.liquid(prior,s.lot)){t.reason='earlier web confirmation';continue}
    if(positions.some(p=>p.state==='open'&&p.symbol===s.symbol)){t.reason='position already open';continue}
-   const entry=next.o+s.tick,distance=Math.max(s.tick,Math.ceil(1.5*(prior.h-prior.l)/s.tick-1e-9)*s.tick)
-   if(entry<=distance||((variant.kind==='legacy'||variant.kind==='web')&&!(s.atr>0))){t.reason='invalid stop or ATR';continue}
+   const entry=next.o+s.tick
+   const stopPrice=variant.stopPct
+    ?Math.floor(entry*(1-variant.stopPct)/s.tick+1e-9)*s.tick
+    :entry-Math.max(s.tick,Math.ceil(1.5*(prior.h-prior.l)/s.tick-1e-9)*s.tick)
+   const distance=entry-stopPrice
+   if(!(stopPrice>0)||distance<=0||((variant.kind==='legacy'||variant.kind==='web')&&!(s.atr>0))){t.reason='invalid stop or ATR';continue}
    if(variant.kind==='web'&&entry*s.lot>50000){t.reason='earlier web trade budget';continue}
-   const qty=s.lot*Math.floor(Math.min(maxLots,prior.v/s.lot,(cash-fee)/(entry*s.lot),(1000-2*fee)/((distance+2*s.tick)*s.lot)))
+   const entryFee=estimatedOptionFee(entry*s.lot,'BUY',feeMode)
+   const estimatedExitFee=estimatedOptionFee(Math.max(s.tick,entry-distance-s.tick)*s.lot,'SELL',feeMode)
+   const budget=(variant.guard?cash*.01:1000)-entryFee-estimatedExitFee
+   const qty=s.lot*Math.floor(Math.min(maxLots,prior.v/s.lot,(cash-entryFee)/(entry*s.lot),budget/((distance+2*s.tick)*s.lot)))
    if(qty<=0){t.reason='one lot exceeds cash or risk budget';continue}
+   const targetPrice=variant.targetPct
+    ?Math.ceil(entry*(1+variant.targetPct)/s.tick-1e-9)*s.tick
+    :entry+(variant.target_ticks?variant.target_ticks*s.tick:2*distance)
+   const targetDistance=targetPrice-entry
+   const targetExitFee=estimatedOptionFee(Math.max(s.tick,entry+targetDistance-s.tick)*qty,'SELL',feeMode)
+   if(variant.rewardToFee&&((targetDistance-s.tick)*qty)<variant.rewardToFee*(entryFee+targetExitFee)){
+    t.reason='target reward below estimated costs';continue
+   }
    const sign=s.side==='CE'?1:-1
-   Object.assign(t,{state:'open',reason:null,entry,quantity:qty,tick:s.tick,fees:fee,stop:entry-distance,
-    target:entry+(variant.target_ticks?variant.target_ticks*s.tick:2*distance),
+   Object.assign(t,{state:'open',reason:null,entry,quantity:qty,tick:s.tick,fees:entryFee,stop:stopPrice,
+    target:targetPrice,
     underlyingEntry:s.close,underlyingStop:s.close-sign*1.5*s.atr,underlyingTarget:s.close+sign*3*s.atr,atr:s.atr})
-   cash-=entry*qty+fee;positions.push(t)
+   cash-=entry*qty+entryFee;positions.push(t)
+   peakOpen=Math.max(peakOpen,positions.filter(p=>p.state==='open').length)
   }
   let equity=cash,complete=true
   for(const t of positions.filter(x=>x.state==='open')){
    const bar=t.decision<now?options.get(t.option)?.get(now-MIN):null
    if(!bar||!(bar.c>0)){complete=false;continue}
-   equity+=Math.max(t.tick,bar.c-t.tick)*t.quantity-fee
+   const mark=Math.max(t.tick,bar.c-t.tick)*t.quantity
+   equity+=mark-estimatedOptionFee(mark,'SELL',feeMode)
   }
   if(complete)marks.push({at:now,equity})
   else unmarkedMinutes++
  }
- return {trades,cash,marks,unmarkedMinutes}
+ return {trades,cash,marks,unmarkedMinutes,peakOpen}
 }
 async function acquire(token,output,batchLimit=800){
  if(!Number.isInteger(batchLimit)||batchLimit<1||batchLimit>800)throw Error('Invalid batch limit')
@@ -196,14 +221,28 @@ async function acquire(token,output,batchLimit=800){
  if(paused)return {partial:true,downloaded:Object.keys(optionRaw).length,total:optionKeys.length}
  return {days,histories,scans,optionRaw,coverage}
 }
-function analyze(data){
+function analyze(data,{riskStudy=false,feeMode='flat',only=null}={}){
  const results={}
- for(const [name,variant] of Object.entries(variants)){
+ const available=riskStudy?{...variants,
+  guarded_current:{...variants.current,guard:true},
+  guarded_faster:{...variants.faster,guard:true},
+  guarded_web:{...variants.old_web,guard:true},
+  quality_current:{...variants.current,guard:true,minRvol:2.5,minBody:.5},
+  quality_faster:{...variants.faster,guard:true,minRvol:2.5,minBody:.5,rewardToFee:2},
+  percent_2_5:{...variants.current,stopPct:.02,targetPct:.05},
+  percent_2_10:{...variants.current,stopPct:.02,targetPct:.10},
+  guarded_percent_2_5:{...variants.current,guard:true,stopPct:.02,targetPct:.05},
+  guarded_percent_2_10:{...variants.current,guard:true,stopPct:.02,targetPct:.10}}:variants
+ const selected=only?Object.fromEntries(Object.entries(available).filter(([name])=>only.includes(name))):available
+ const aliases={smaller_target:'current',guarded_current:'current',guarded_faster:'faster',guarded_web:'old_web',
+  quality_current:'current',quality_faster:'faster',percent_2_5:'current',percent_2_10:'current',
+  guarded_percent_2_5:'current',guarded_percent_2_10:'current'}
+ for(const [name,variant] of Object.entries(selected)){
   let cash=100000;const trades=[],daily=[];let missingOptions=0,candidates=0
-  let markPeak=100000,markDrawdown=0,unmarkedMinutes=0,priorUnresolved=false
+  let markPeak=100000,markDrawdown=0,unmarkedMinutes=0,priorUnresolved=false,peakOpen=0
   for(const {day,session} of data.days){
    const futures=new Map()
-   const daySignals=data.scans[day][name]||(name==='smaller_target'?data.scans[day].current:[])
+   const daySignals=data.scans[day][name]||(aliases[name]?data.scans[day][aliases[name]]:[])
    for(const s of daySignals){
     if(!futures.has(s.future)){
      const bars=(data.histories[s.future]||[]).map(row=>parseBar(row,s.future,day,0)).filter(Boolean)
@@ -212,7 +251,7 @@ function analyze(data){
    }
    const options=new Map(),signals=daySignals
    for(const s of signals){
-    if(name==='old_web'&&!s.strong)continue
+    if(variant.kind==='web'&&!s.strong)continue
     if(options.has(s.option))continue
     const raw=data.optionRaw[s.option]
     const bars=(raw||[]).map(row=>parseBar(row,s.option,day,0)).filter(Boolean)
@@ -220,7 +259,8 @@ function analyze(data){
     options.set(s.option,new Map(bars.map(b=>[b.start,b])))
    }
    candidates+=signals.length
-   const result=simulateDay(day,session,signals,futures,options,variant,cash)
+   const result=simulateDay(day,session,signals,futures,options,variant,cash,feeMode)
+   peakOpen=Math.max(peakOpen,result.peakOpen)
    daily.push({day,...summarize(result.trades)})
    if(!priorUnresolved)for(const mark of result.marks){
     markPeak=Math.max(markPeak,mark.equity)
@@ -231,7 +271,7 @@ function analyze(data){
    cash=result.cash;trades.push(...result.trades)
   }
   results[name]={candidates,missingOptionSessions:missingOptions,...summarize(trades),
-   sampledCloseDrawdown:priorUnresolved?null:+markDrawdown.toFixed(2),unmarkedMinutes,daily,
+   sampledCloseDrawdown:priorUnresolved?null:+markDrawdown.toFixed(2),unmarkedMinutes,peakOpen,daily,
    auditSamples:trades.filter(t=>t.state==='closed').slice(0,3)}
  }
  return {sessions:data.days.map(x=>x.day),coverage:data.coverage,results}

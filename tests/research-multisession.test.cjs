@@ -1,6 +1,13 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const {scan,simulateDay,summarize,analyze}=require('../backend/research_multisession.cjs')
+const {estimatedOptionFee}=require('../backend/research_costs.cjs')
+
+test('NSE options fee estimate includes brokerage, transaction fees, GST and side taxes',()=>{
+ assert.equal(estimatedOptionFee(10000,'BUY','nse2026'),28.10)
+ assert.equal(estimatedOptionFee(10000,'SELL','nse2026'),42.80)
+ assert.equal(estimatedOptionFee(10000,'BUY','flat'),20)
+})
 
 function fixture(nextVolume){
  const signal={symbol:'TEST',side:'CE',option:'option',future:'future',decision:60000,lot:1,tick:1,atr:1,close:100}
@@ -60,6 +67,49 @@ test('sampled equity accounts for costs and never uses an unfinished bar',()=>{
  const mark=r.marks.find(x=>x.at===120000)
  assert.equal(mark.equity,99958)
  assert.ok(r.unmarkedMinutes>0)
+})
+test('research guard allows only one position at a time',()=>{
+ const f=fixture(100)
+ const second={...f.signal,symbol:'SECOND'}
+ const r=simulateDay('test',{start:0,end:180000},[f.signal,second],f.future,f.options,{kind:'current',guard:true},100000)
+ assert.equal(r.trades.filter(t=>t.reason==='one position limit').length,1)
+ assert.equal(r.trades.filter(t=>t.state==='closed').length,1)
+})
+test('research daily guard blocks new entries after a gap loss',()=>{
+ const signal={symbol:'A',side:'CE',option:'o',future:'f',decision:60000,lot:100,tick:1,atr:1,close:100}
+ const later={...signal,symbol:'B',decision:180000}
+ const options=new Map([['o',new Map([
+  [0,{h:101,l:100,v:10000}],
+  [60000,{o:100,h:102,l:100,c:101,v:10000}],
+  [120000,{o:50,h:55,l:40,c:50,v:10000}],
+  [180000,{o:50,h:55,l:49,c:50,v:10000}]
+ ])]])
+ const r=simulateDay('test',{start:0,end:1200000},[signal,later],new Map(),options,{kind:'current',guard:true},100000)
+ assert.equal(r.trades[0].state,'closed')
+ assert.ok(r.trades[0].net < -2000)
+ assert.equal(r.trades[1].reason,'daily realized loss guard')
+})
+test('research quality and fee gates use only signal data and estimated costs',()=>{
+ const f=fixture(100)
+ const run=(signal,variant)=>simulateDay('test',{start:0,end:1200000},[signal],f.future,f.options,
+  {kind:'current',...variant},100000,'nse2026').trades[0]
+ assert.equal(run({...f.signal,ratio:2,body:.8},{minRvol:2.5}).reason,'research volume threshold')
+ assert.equal(run({...f.signal,ratio:3,body:.4},{minBody:.5}).reason,'research candle strength')
+ assert.equal(run({...f.signal,ratio:3,body:.8},{target_ticks:1,rewardToFee:2}).reason,'target reward below estimated costs')
+})
+test('percentage stop and target are rounded to valid ticks',()=>{
+ const signal={symbol:'TEST',side:'CE',option:'o',future:'f',decision:60000,lot:500,tick:.05,atr:1,close:100}
+ const options=new Map([['o',new Map([
+  [0,{h:10.3,l:10,v:1000}],
+  [60000,{o:10.10,h:10.2,l:10,c:10.1,v:1000}]
+ ])]])
+ const run=targetPct=>simulateDay('test',{start:0,end:1200000},[signal],new Map(),options,
+  {kind:'current',stopPct:.02,targetPct},100000,'nse2026').trades[0]
+ const five=run(.05),ten=run(.10)
+ assert.ok(Math.abs(five.entry-10.15)<1e-8)
+ assert.ok(Math.abs(five.stop-9.9)<1e-8)
+ assert.ok(Math.abs(five.target-10.7)<1e-8)
+ assert.ok(Math.abs(ten.target-11.2)<1e-8)
 })
 test('historical scanning ignores candles from later sessions',()=>{
  const day='2026-12-24',start=Date.parse(day+'T09:15:00+05:30')
