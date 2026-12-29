@@ -69,6 +69,8 @@ def activate(session: Session, user_id: uuid.UUID, config_id: uuid.UUID) -> Stra
         return config
     if config.status != "draft":
         raise ValueError("Only draft configurations can be activated")
+    if config.parameters.get("exit_style") == "trailing":
+        raise ValueError("Trailing stops are not supported by the live paper worker")
     previous = session.scalar(select(StrategyConfig).where(StrategyConfig.user_id == user_id,
                                                             StrategyConfig.status == "active"))
     if previous is not None:

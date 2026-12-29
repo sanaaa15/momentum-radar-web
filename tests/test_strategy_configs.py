@@ -42,6 +42,13 @@ class StrategyConfigTests(unittest.TestCase):
                 activate(session, self.other, config.id)
             self.assertEqual(config.status, "draft")
 
+    def test_trailing_draft_can_be_created_but_not_activated_for_live_paper(self):
+        with Session(self.engine) as session, session.begin():
+            config=create_draft(session,self.user,replace(self.params,exit_style="trailing"))
+            with self.assertRaises(ValueError):
+                activate(session,self.user,config.id)
+            self.assertEqual(config.status,"draft")
+
     def test_invalid_combinations_are_rejected(self):
         for params in [replace(self.params, ema_fast=13), replace(self.params, timeframe_minutes=2),
                        replace(self.params, rvol_threshold=Decimal("NaN")),

@@ -55,6 +55,7 @@ type Trade = {
   exit: number;
   quantity: number;
   fees: number;
+  feeModels?: string[];
   reason: string | null;
 };
 const fmt = (v: number) =>
@@ -575,9 +576,27 @@ function Algo({ replay, warn }: { replay: () => void; warn: Warn }) {
   const [frame, f] = useState("1 Minute"),
     [fast, a] = useState(5),
     [slow, b] = useState(13),
-    [vol, v] = useState(1.5),
+    [vol, v] = useState(1.8),
     [risk, r] = useState("1.0%"),
-    [exit, x] = useState("Fixed Target + Stop");
+    [exit, x] = useState("Fixed Target + Stop"),
+    [activeVersion, setActiveVersion] = useState<number | null>(null);
+  async function loadActive() {
+    type Config = { version:number; status:string; parameters:{
+      timeframe_minutes:number; ema_fast:number; ema_slow:number;
+      rvol_threshold:string|number; risk_percent:string|number; exit_style:string;
+    }};
+    return api<Config[]>("strategy/configs").then(configs=>{
+      const active=configs.find(c=>c.status==="active");
+      if(!active)return;
+      const p=active.parameters;
+      setActiveVersion(active.version);
+      f(p.timeframe_minutes===1?"1 Minute":p.timeframe_minutes+" Minutes");
+      a(p.ema_fast);b(p.ema_slow);v(Number(p.rvol_threshold));
+      r(Number(p.risk_percent).toFixed(1)+"%");
+      x(p.exit_style==="trailing"?"Trailing Stop":"Fixed Target + Stop");
+    }).catch(e=>warn((e as Error).message));
+  }
+  useEffect(() => { void loadActive(); }, []);
   async function save(active: boolean) {
     try {
       const draft = await api<{ id: string }>("strategy/configs", {
@@ -590,6 +609,7 @@ function Algo({ replay, warn }: { replay: () => void; warn: Warn }) {
       });
       if (active) {
         await api("strategy/configs/" + draft.id + "/activate", {});
+        await loadActive();
         warn("Strategy activated");
       } else {
         sessionStorage.setItem("draft", draft.id);
@@ -603,11 +623,13 @@ function Algo({ replay, warn }: { replay: () => void; warn: Warn }) {
     <>
       <h1>Tune the Engine</h1>Transparent rules, adjustable knobs, and quick
       replay testing.
+      <p>{activeVersion === null ? "Active configuration unavailable until refreshed." : "Active strategy version " + activeVersion + ". Controls below are a draft until activated."}</p>
       <div className="grid algo">
         <section>
           <b className="accent">4 Core Checks + Volume</b>
           <h2>The Momentum Checklist</h2>Completed bars, clear direction, no
           mystery scores.
+          <p>Underlying futures drive direction. EMA and comparable time-of-day volume are warmed from prior sessions. Breakout uses the preceding bar, with at least 30% directional candle strength. The selected CE or PE needs a fresh quote, a spread within 2%, and at least one lot on both sides.</p>
           {[
             [
               "EMA " + fast + " / " + slow,
@@ -674,18 +696,24 @@ function Algo({ replay, warn }: { replay: () => void; warn: Warn }) {
           />
           <h4>Risk per Trade</h4>
           <Options items={["0.5%", "1.0%", "2.0%"]} value={risk} change={r} />
+          <p>The paper risk budget is a percentage of starting cash. Actual simulated losses can exceed it after gaps or slippage.</p>
+          <p>Local paper execution uses at most one lot, one tick of slippage and estimated NSE option charges. Entry expires after one minute; exits are attempted at the stop, target or 15 minutes before session end.</p>
           <h4>Exit Style</h4>
           <Options
             items={["Fixed Target + Stop", "Trailing Stop"]}
             value={exit}
             change={x}
           />
+          <p>Active fixed exits use the option's previous completed candle range: stop at 1.5× its range below the signal ask, rounded to the tick, and target at twice that distance above it. A stop may fill worse than its trigger.</p>
+          <p>Research only: 2% stop with 5% or 10% target was tested and is not active. Fees and price increments can materially change the result.</p>
+          <p>The Replay screen currently estimates a flat ₹20 per fill and does not include all statutory charges.</p>
+          {exit === "Trailing Stop" && <p>Trailing stops are available in replay only.</p>}
           {fast > 0 && fast < slow ? (
             <>
               <button className="primary" onClick={() => save(false)}>
                 Test in Replay
               </button>
-              <button onClick={() => save(true)}>Activate Strategy</button>
+              <button disabled={exit === "Trailing Stop"} onClick={() => save(true)}>Activate Strategy</button>
             </>
           ) : (
             <p>Fast EMA must be positive and shorter than slow EMA.</p>
@@ -868,7 +896,7 @@ function Trades({ replay, warn }: { replay: boolean; warn: Warn }) {
             {t.status} · Entry {money(t.entry)} · Exit {money(t.exit)}
             <b className="accent">Signal Details</b>
           </summary>
-          Quantity {t.quantity} · Fees {money(t.fees)}{t.reason ? " · " + t.reason : t.status === "Skipped" ? " · Reason was not recorded" : ""}
+          Quantity {t.quantity} · Estimated fees {money(t.fees)}{t.feeModels?.length ? " · " + t.feeModels.map(model=>model==="nse_options_2026_estimate"?"NSE 2026 estimate":model==="legacy_flat"||model==="flat_v1"?"earlier flat-fee model":model).join(", ") : ""}{t.reason ? " · " + t.reason : t.status === "Skipped" ? " · Reason was not recorded" : ""}
         </details>
       ))}
       {!visible.length && <p>No matching trades.</p>}
