@@ -55,6 +55,13 @@ test('workerd authenticates and restores simulation and alarms after restart', {
       catch (error) { throw new Error(`${error.message}\n${output.replaceAll(token, '[redacted]')}`); }
     }
     await startRuntime();
+    const origin = 'https://momentum-radar-web.pages.dev';
+    const preflight = await fetch(base + '/start', {method:'OPTIONS', headers:{Origin:origin, 'Access-Control-Request-Method':'POST', 'Access-Control-Request-Headers':'authorization'}});
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin);
+    const corsStatus = await fetch(base + '/status', {headers:{Origin:origin, Authorization:'Bearer '+token}});
+    assert.equal(corsStatus.status, 200);
+    assert.equal(corsStatus.headers.get('Access-Control-Allow-Origin'), origin);
     assert.equal((await call('/status','GET','')).status, 401);
     assert.equal((await call('/status','GET',randomBytes(32).toString('base64url'))).status, 401);
     assert.equal((await call('/orders','POST')).status, 404);

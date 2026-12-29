@@ -68,12 +68,27 @@ async function authenticated(request, secret) {
   const [actual, expected] = await Promise.all([crypto.subtle.digest("SHA-256", encoder.encode(match[1])), crypto.subtle.digest("SHA-256", encoder.encode(secret))]);
   return crypto.subtle.timingSafeEqual(actual, expected);
 }
+const allowedOrigins = new Set(["https://momentum-radar-web.pages.dev", "http://127.0.0.1:8785"]);
+function cors(response, origin) {
+  const headers = new Headers(response.headers);
+  headers.set("Vary", "Origin");
+  if (origin && allowedOrigins.has(origin)) headers.set("Access-Control-Allow-Origin", origin);
+  return new Response(response.body, { status: response.status, headers });
+}
 export default {
   async fetch(request, env) {
-    if (!(await authenticated(request, env.SIMULATION_API_TOKEN))) return reply({ error: "unauthorized" }, 401);
+    const origin = request.headers.get("Origin");
+    if (request.method === "OPTIONS") {
+      const method = request.headers.get("Access-Control-Request-Method");
+      const headers = (request.headers.get("Access-Control-Request-Headers") || "").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
+      if (!allowedOrigins.has(origin) || !["GET", "POST"].includes(method) || headers.some(h => h !== "authorization")) return reply({ error: "forbidden" }, 403);
+      return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Authorization", "Vary": "Origin", "Cache-Control": "no-store" } });
+    }
+    if (origin && !allowedOrigins.has(origin)) return reply({ error: "forbidden" }, 403);
+    if (!(await authenticated(request, env.SIMULATION_API_TOKEN))) return cors(reply({ error: "unauthorized" }, 401), origin);
     const path = new URL(request.url).pathname;
-    if (!((request.method === "GET" && path === "/status") || (request.method === "POST" && ["/start", "/stop"].includes(path)))) return reply({ error: "not found" }, 404);
+    if (!((request.method === "GET" && path === "/status") || (request.method === "POST" && ["/start", "/stop"].includes(path)))) return cors(reply({ error: "not found" }, 404), origin);
     const id = env.SIMULATION.idFromName("single-simulation");
-    return env.SIMULATION.get(id).fetch(new Request(`https://simulation.internal${path}`, { method: request.method }));
+    return cors(await env.SIMULATION.get(id).fetch(new Request(`https://simulation.internal${path}`, { method: request.method })), origin);
   }
 };

@@ -4,6 +4,10 @@ Each person opens the same HTTPS site and connects their own read-only Upstox An
 
 Click **Enable Desktop Alerts** on Windows or macOS. During the trading day, leave the browser tab open and the computer awake. A suspended tab or stopped browser can interrupt scanning. Chrome and operating system notification settings control banner visibility.
 
+## Cloud Simulation
+
+The Cloud Simulation panel connects separately to the simulation Worker. Paste its simulation access token, then use Start and Stop to control its synthetic data. The token stays in the current tab’s memory and is cleared on disconnect or reload. Disconnecting does not stop the cloud simulation; use Stop first. Demo results do not enter the live scanner or paper portfolio. The dashboard and Worker CORS changes must both be deployed before this panel can connect.
+
 ## Option Depth Research
 
 Connect Upstox and enable **Observe Live Option Depth** in the research panel. This optional experiment uses the existing full-feed subscriptions for ATM calls and puts on RELIANCE, HDFCBANK, ICICIBANK, SBIN, AXISBANK, INFY, TCS and ITC. It does not change alerts, place orders or subscribe to additional instruments.

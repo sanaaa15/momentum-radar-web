@@ -12,6 +12,7 @@
   <script src="portfolio.js" defer></script>
   <script src="replay-export.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="cloud-simulation.js" defer></script>
 </head>
 <body>
   <header class="bar">
@@ -39,6 +40,23 @@
       </div>
       <p id="message" role="status"></p>
     </section>
+    <details class="panel cloud-simulation">
+      <summary>Cloud Simulation</summary>
+      <p>Synthetic demo prices and signals only. This is separate from your Upstox scanner and paper portfolio.</p>
+      <form id="simConnect">
+        <div class="field"><label for="simToken">Simulation access token</label><input id="simToken" type="password" autocomplete="off" spellcheck="false" maxlength="256" required></div>
+        <button type="submit">Connect Simulation</button>
+      </form>
+      <p>The token stays in this tab’s memory until disconnect or reload.</p>
+      <div class="actions sim-actions">
+        <button id="simStart" type="button" disabled>Start</button>
+        <button id="simStop" type="button" class="secondary" disabled>Stop</button>
+        <button id="simDisconnect" type="button" class="secondary" disabled>Disconnect</button>
+      </div>
+      <p id="simStatus" role="status">Disconnected.</p>
+      <div id="simRows" class="sim-rows"></div>
+      <div id="simEvents"></div>
+    </details>
     <div class="heading">
       <h2>Paper Portfolio</h2>
       <time id="date"></time>

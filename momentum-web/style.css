@@ -111,3 +111,12 @@ canvas { max-width: 100%; }
   .panel { width: 100%; }
   .alerts { order: -1; }
 }
+
+.cloud-simulation { margin-top: 18px; }
+.cloud-simulation summary { font-size: 1.1rem; color: #172238; }
+.cloud-simulation form, .sim-actions { margin-top: 14px; }
+.cloud-simulation p { color: var(--muted); }
+.sim-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+.sim-rows > div { padding: 12px; border-radius: 10px; background: #f5f7fa; }
+.sim-rows strong, .sim-rows span { display: block; }
+#simEvents p { margin-top: 5px; }
