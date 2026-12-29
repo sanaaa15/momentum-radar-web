@@ -143,12 +143,17 @@ function renderTrade(r, replay = false) {
     node.parentElement.hidden = !r.filled || (i === 1 || i === 4 ? !r.exited : i === 5 && !opened);
     node.textContent = values[i];
   });
-  const reasons = { STOP: 'ATR Stop', TRAIL: 'Trailing Stop', TARGET: 'ATR Target', EOD: 'Session Close', MANUAL: 'Manual Close',
+  const reasons = { STOP: r.regime === 'OPENING' ? 'Opening Stop' : 'ATR Stop',
+    TRAIL: 'Trailing Stop', TARGET: r.regime === 'OPENING' ? 'Opening Target' : 'ATR Target',
+    TIME: 'Opening Time Stop', EOD: 'Session Close', MANUAL: 'Manual Close',
     NO_ENTRY_ASK: 'No Fresh Ask', NO_EXIT_BID: 'No Fresh Bid', NO_EXIT_BAR: 'Feed Interrupted' };
   const info = [labels[r.state], reasons[r.reason] || r.reason, 'Expiry ' + r.expiry];
   if (replay) info.push('Signal ' + clock(r.decision), r.volume.toFixed(2) + '× RVOL',
-    r.setup === 'RECONFIRMED' ? 'Pullback Confirmed' : r.setup === 'BASE' ? 'Tight Base Breakout' : 'Retest Breakout');
-  if (r.filled && r.strong !== undefined) info.push(r.strong ? '4/4 Confirmations' : '3/4 Confirmations');
+    r.regime === 'OPENING' ? 'Opening Breakout' : r.setup === 'RECONFIRMED' ? 'Pullback Confirmed' :
+      r.setup === 'BASE' ? 'Tight Base Breakout' : 'Retest Breakout');
+  if (r.filled && r.strong !== undefined && r.regime !== 'OPENING') {
+    info.push(r.strong ? '4/4 Confirmations' : '3/4 Confirmations');
+  }
   if (r.filled) info.push('Futures Entry ' + money(r.underlying), 'Stop ' + money(r.stop), 'Target ' + money(r.target));
   if (opened) info.push((replay ? 'Price at ' : 'Bid at ') + clock(r.markAt));
   if (opened && !connected && !replay) info.push('Prices Paused');
@@ -508,6 +513,7 @@ function renderReplay(data) {
   }
   values.forEach(([, value], i) => { metrics.children[i].lastChild.textContent = value; });
   get('coverage').textContent = coverage.complete + ' of ' + coverage.instruments + ' futures with full sessions · ' +
+    coverage.openingBaselines + ' opening baselines · ' +
     coverage.options + ' of ' + coverage.requested + ' option contracts available · ' +
     unresolved + ' unresolved trades';
   get('skippedSetups').hidden = !skipped;

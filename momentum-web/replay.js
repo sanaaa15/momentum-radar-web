@@ -1,5 +1,5 @@
 // Historical playback runs in a separate worker with its own cash and clock.
-const { MIN, dayOf, parseBar, Calendar, universe } = globalThis.RadarMarket;
+const { MIN, dayOf, addDays, parseBar, openingProfile, Calendar, universe } = globalThis.RadarMarket;
 const { Scanner } = globalThis.RadarEngine;
 
 function candles(raw, key, day, session) {
@@ -14,8 +14,8 @@ function candles(raw, key, day, session) {
   return bars;
 }
 
-function scan(info, session, bars) {
-  const scanner = new Scanner(info, session, new WebStrategy());
+function scan(info, session, bars, profile = null) {
+  const scanner = new Scanner(info, session, new WebStrategy(profile, { openingEnabled: true }));
   const signals = [];
   for (let at = session.start; at < session.end; at += MIN) {
     const bar = bars.get(at);
@@ -40,9 +40,9 @@ async function loadDay(api, day, progress) {
   progress('Contract Expiries');
   const lines = await universe(master, day, calendar);
   if (!lines.length) throw Error('No matching contracts for this date. Choose a recent trading day.');
-  const futures = new Map(), options = new Map(), signals = [];
+  const futures = new Map(), profiles = new Map(), options = new Map(), signals = [];
   let complete = 0;
-  async function load(keys, dest, label) {
+  async function load(keys, dest, label, fromDate = day, onRaw = null) {
     let count = 0;
     const queue = [...keys];
     progress(label, 0, keys.length);
@@ -50,11 +50,12 @@ async function loadDay(api, day, progress) {
       while (queue.length) {
         const key = queue.shift();
         try {
-          const raw = await api.history(key, 'minutes', day, day).catch(error => {
+          const raw = await api.history(key, 'minutes', day, fromDate).catch(error => {
             if (error.status && error.status < 500) throw error;
-            return api.history(key, 'minutes', day, day);
+            return api.history(key, 'minutes', day, fromDate);
           });
           dest.set(key, candles(raw, key, day, session));
+          if (onRaw) onRaw(key, raw);
         } catch (error) {
           if ([401, 403, 429].includes(error.status)) throw error;
         }
@@ -63,12 +64,14 @@ async function loadDay(api, day, progress) {
     }
     await Promise.all([next(), next(), next()]);
   }
-  await load(lines.map(line => line.future.key), futures, 'Futures');
+  const historyStart = addDays(day, -28);
+  await load(lines.map(line => line.future.key), futures, 'Futures', historyStart,
+    (key, raw) => profiles.set(key, openingProfile(raw, day)));
   for (const line of lines) {
     const bars = futures.get(line.future.key);
     if (!bars) continue;
     if (bars.size === (session.end - session.start) / MIN) complete++;
-    signals.push(...scan(line, session, bars));
+    signals.push(...scan(line, session, bars, profiles.get(line.future.key)));
   }
   if (!futures.size) throw Error('No futures history returned by Upstox. Try Load Day again.');
   if (![...futures.values()].some(bars => bars.has(session.start))) {
@@ -77,8 +80,8 @@ async function loadDay(api, day, progress) {
   const keys = [...new Set(signals.filter(signal => signal.strong).map(signal => signal.option))];
   await load(keys, options, 'Options');
   if (keys.length && !options.size) throw Error('No option history returned by Upstox. Try Load Day again.');
-  const coverage = { complete, instruments: lines.length, options: keys.filter(key => options.get(key)?.size).length,
-    requested: keys.length };
+  const coverage = { complete, instruments: lines.length, openingBaselines: [...profiles.values()].filter(Boolean).length,
+    options: keys.filter(key => options.get(key)?.size).length, requested: keys.length };
   return new Replay(session, futures, options, signals, coverage);
 }
 
@@ -113,6 +116,9 @@ class Replay {
         continue;
       }
       position.step(now, { completed });
+      if (row.state === 'OPEN' && row.timeStopBars && now >= row.filled + row.timeStopBars * MIN) {
+        Object.assign(row, { state: 'EXIT', reason: 'TIME', exit_decision: now, exit_bar: now - MIN });
+      }
       if (row.state === 'EXIT') {
         const next = bars.get(now);
         if (next?.v) position.settle(now, next.o);
@@ -123,9 +129,10 @@ class Replay {
       const position = new RadarEngine.Paper(signal);
       const row = position.row;
       Object.assign(row, { strike: signal.strike, expiry: signal.expiry, volume: signal.ratio,
-        protect: true, strong: signal.strong,
+        protect: true, strong: signal.strong, regime: signal.regime,
         close: signal.close, ema5: signal.ema5, ema13: signal.ema13, vwap: signal.vwap, body: signal.body,
-        setup: signal.setup, id: [signal.symbol, signal.side, now].join('-') });
+        setup: signal.setup, stopDistance: signal.stopDistance, targetDistance: signal.targetDistance,
+        timeStopBars: signal.timeStopBars, id: [signal.symbol, signal.side, now].join('-') });
       const bars = this.options.get(signal.option);
       const previous = bars?.get(now - MIN);
       row.optionLots = previous?.v / signal.lot;
@@ -143,6 +150,11 @@ class Replay {
           continue;
         }
         position.fill(now, next.o, signal.close);
+        if (signal.stopDistance > 0 && signal.targetDistance > 0) {
+          const sign = signal.side === 'CE' ? 1 : -1;
+          row.stop = signal.close - sign * signal.stopDistance;
+          row.target = signal.close + sign * signal.targetDistance;
+        }
         row.mark = row.entry;
         row.markAt = now;
       }

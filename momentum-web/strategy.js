@@ -1,6 +1,8 @@
 // Only completed candles enter the rolling window. Each instrument has its own setup.
 class WebStrategy {
-  constructor() {
+  constructor(openingProfile = null, { openingEnabled = false } = {}) {
+    this.openingProfile = openingProfile;
+    this.openingEnabled = openingEnabled;
     this.minutes = [];
     this.extremes = [];
     this.wait = null;
@@ -56,6 +58,31 @@ class WebStrategy {
 
   direction(d, tick) {
     if (!(tick > 0)) return 'NO_TICK';
+    const decisionMinute = globalThis.RadarMarket.minuteOf(d.decision);
+    if (this.openingEnabled && decisionMinute >= 556 && decisionMinute < 565) {
+      const profile = this.openingProfile;
+      const baseline = profile?.volumeByMinute?.[globalThis.RadarMarket.minuteOf(d.bar)];
+      if (!(profile?.prevAtr5m > 0) || !Number.isFinite(profile.previousHigh) ||
+          !Number.isFinite(profile.previousLow) || !(baseline > 0)) return 'NO_OPENING_BASELINE';
+      const upperClose = d.range > 0 ? (d.close - d.low) / d.range : 0;
+      const lowerClose = d.range > 0 ? (d.high - d.close) / d.range : 0;
+      const up = d.close > profile.previousHigh && upperClose >= .7 && d.volume >= 1.5 * baseline;
+      const down = d.close < profile.previousLow && lowerClose >= .7 && d.volume >= 1.5 * baseline;
+      if (!up && !down) return 'OPENING_RULES';
+      Object.assign(d, {
+        strong: true,
+        regime: 'OPENING',
+        setup: 'OPENING_BREAKOUT',
+        ratio: d.volume / baseline,
+        baseline,
+        baseline_kind: 'opening',
+        budgetPct: .2,
+        stopDistance: .5 * profile.prevAtr5m,
+        targetDistance: profile.prevAtr5m,
+        timeStopBars: 8
+      });
+      return up ? 'CE' : 'PE';
+    }
     if (!(d.atr > 0) || d.baseline_bars < 3) return 'WARMUP';
     if (d.setup === 'WAIT') return 'WAIT_PULLBACK';
     if (!d.trend) return 'TREND';

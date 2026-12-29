@@ -5,7 +5,9 @@ const active = row => ['PENDING', 'OPEN', 'EXIT'].includes(row.state);
 const quantity = row => row.quantity ?? row.lot;
 
 function size(signal, available, price, depth = Infinity) {
-  const budget = Math.min(available, CAPITAL / 100 * (signal.strong ? .40 : .25));
+  const defaultAllocation = signal.strong ? .40 : .25;
+  const allocation = Number.isFinite(signal.budgetPct) ? Math.max(0, Math.min(.40, signal.budgetPct)) : defaultAllocation;
+  const budget = Math.min(available, CAPITAL / 100 * allocation);
   const lots = Math.floor(Math.min(cents(budget) / cents(price * signal.lot), depth / signal.lot));
   return lots * signal.lot;
 }
