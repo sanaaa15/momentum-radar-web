@@ -3,6 +3,7 @@ import os
 import sys
 import asyncio
 from pathlib import Path
+from backend.local_settings import configure
 
 root = Path(__file__).resolve().parent.parent
 for line in (root / ".env.local").read_text().splitlines():
@@ -10,7 +11,7 @@ for line in (root / ".env.local").read_text().splitlines():
         key, value = line.split("=", 1)
         os.environ[key] = value
 os.environ["DATABASE_URL"] = "sqlite:///" + (root / "local-radar.db").as_posix()
-os.environ.update(PAPER_CAPITAL="100000", MAX_LOTS="1", FEE_PER_FILL="20", SLIPPAGE_TICKS="1")
+configure()
 os.environ["VAPID_PRIVATE_KEY"] = str(root / ".vapid-local.pem")
 os.environ["VAPID_SUBJECT"] = "https://momentum-radar-web.pages.dev"
 if sys.argv[1:] == ["scanner"]:

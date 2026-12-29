@@ -20,7 +20,7 @@ def _utc(value: datetime) -> datetime:
 
 def record_fill(session: Session, *, user_id: uuid.UUID, account_id: uuid.UUID,
                 trade_id: uuid.UUID, event_id: uuid.UUID, fill: Fill,
-                filled_at: datetime) -> PaperFill:
+                filled_at: datetime, fee_model: str | None = None) -> PaperFill:
     """Record one fill in the caller's transaction; no broker API is called.
 
     This is accounting only. The caller must verify current quotes, liquidity,
@@ -42,8 +42,8 @@ def record_fill(session: Session, *, user_id: uuid.UUID, account_id: uuid.UUID,
     existing = session.scalar(select(PaperFill).where(PaperFill.account_id == account_id,
                                                        PaperFill.event_id == event_id))
     if existing is not None:
-        if (existing.trade_id, existing.side, existing.quantity, existing.price, existing.fees, _utc(existing.filled_at)) != (
-                trade_id, fill.side, fill.quantity, fill.price, fill.fees, _utc(filled_at)):
+        if (existing.trade_id, existing.side, existing.quantity, existing.price, existing.fees, _utc(existing.filled_at), existing.fee_model) != (
+                trade_id, fill.side, fill.quantity, fill.price, fill.fees, _utc(filled_at), fee_model):
             raise ValueError("Fill event conflicts with an existing event")
         return existing
     trade = session.scalar(select(PaperTrade).where(PaperTrade.id == trade_id,
@@ -66,7 +66,7 @@ def record_fill(session: Session, *, user_id: uuid.UUID, account_id: uuid.UUID,
     trade.cost_basis = after.position.cost_basis
     trade.realized_pnl = after.realized_pnl
     trade.status = "open" if after.position.quantity else "closed"
-    row = PaperFill(id=uuid.uuid4(), account_id=account_id, trade_id=trade_id,
+    row = PaperFill(id=uuid.uuid4(), account_id=account_id, trade_id=trade_id, fee_model=fee_model,
                     event_id=event_id, side=fill.side, quantity=fill.quantity,
                     price=fill.price, fees=fill.fees, filled_at=filled_at)
     session.add(row)

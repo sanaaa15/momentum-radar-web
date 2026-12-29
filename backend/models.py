@@ -179,4 +179,5 @@ class PaperFill(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
     fees: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    fee_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
     filled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

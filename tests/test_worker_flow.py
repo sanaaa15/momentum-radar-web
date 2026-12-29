@@ -61,3 +61,17 @@ def test_signal_to_paper_fills_reconciles_in_isolated_database(tmp_path):
         skipped=db.scalar(select(PaperTrade).filter_by(instrument_key="TEST|EXPENSIVE"))
         assert skipped.status == "rejected"
         assert skipped.reason == "Entry window expired without a fill"
+    event["future"]="TEST|THIRD"
+    event["q"]=dict(quote(now-1200,99.95,100),key="TEST|FEES")
+    event["lot"]=10
+    with patch.dict("os.environ",{"PAPER_FEE_MODEL":"nse_options_2026_estimate"}):
+        process(engine,user,config,params,event)
+        process(engine,user,config,params,dict(quote(now-700,99.95,100),key="TEST|FEES"))
+        process(engine,user,config,params,dict(quote(now-200,106,106.05),key="TEST|FEES"))
+    with Session(engine) as db:
+        trade=db.scalar(select(PaperTrade).filter_by(instrument_key="TEST|FEES"))
+        fills=list(db.scalars(select(PaperFill).filter_by(trade_id=trade.id).order_by(PaperFill.filled_at)))
+        assert trade.status=="closed"
+        assert [f.fee_model for f in fills]==["nse_options_2026_estimate"]*2
+        assert all(f.fees>Decimal("20") for f in fills)
+        assert trade.realized_pnl==(fills[1].price-fills[0].price)*fills[0].quantity-sum(f.fees for f in fills)

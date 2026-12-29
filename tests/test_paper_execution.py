@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 
 from backend.paper_execution import Book, ExecutionAssumptions, estimate_fill
+from backend.paper_costs import nse_options_2026
 
 
 class PaperExecutionTests(unittest.TestCase):
@@ -46,6 +47,13 @@ class PaperExecutionTests(unittest.TestCase):
         self.assertIsNone(self.estimate(book=replace(self.book, ask_quantity=4)).fill)
         self.assertEqual(self.estimate(instrument_key="other").reason, "wrong_instrument")
         self.assertEqual(self.estimate(cash=D("600")).fill.quantity, 5)
+
+    def test_estimated_statutory_fees_are_included_in_cash_sizing(self):
+        model=replace(self.assumptions, fixed_fee=D("20"), fee_per_unit=D("0"), fee_estimator=nse_options_2026)
+        result=self.estimate(cash=D("1005"),assumptions=model)
+        self.assertEqual(result.fill.quantity,5)
+        self.assertEqual(result.fill.fees,nse_options_2026("BUY",result.fill.price,5))
+        self.assertLessEqual(result.fill.quantity*result.fill.price+result.fill.fees,D("1005"))
 
     def test_requires_aware_timestamps_and_explicit_valid_assumptions(self):
         with self.assertRaises(ValueError):

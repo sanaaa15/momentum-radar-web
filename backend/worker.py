@@ -11,6 +11,7 @@ from backend.broker import Broker
 from backend.notification_outbox import enqueue_alert
 from backend.paper_store import record_fill
 from backend.paper_execution import Book,ExecutionAssumptions,estimate_fill
+from backend.paper_costs import nse_options_2026
 from backend.replay import settings,IST
 
 
@@ -40,6 +41,10 @@ def process(engine,uid,cid,params,event):
     now=datetime.now(timezone.utc)
     if not now-timedelta(seconds=3)<=instant(q["at"])<=instant(q["available"])<=now:
         return
+    fee_mode=os.getenv("PAPER_FEE_MODEL","flat_v1")
+    if fee_mode not in ("flat_v1","nse_options_2026_estimate"):
+        raise ValueError("Invalid paper fee model")
+    fee_estimator=nse_options_2026 if fee_mode=="nse_options_2026_estimate" else None
     with Session(engine) as db, db.begin():
         account=db.scalar(select(PaperAccount).filter_by(user_id=uid).with_for_update())
         if not account:
@@ -67,7 +72,7 @@ def process(engine,uid,cid,params,event):
                 checks.append("Breakout")
             snapshot=dict(q,checks=checks,contract=f'{event["symbol"]} {event["strike"]} {event["side"]}',
                 ema=f'{cfg.parameters["ema_fast"]}/{cfg.parameters["ema_slow"]}',rvol=round(event["ratio"],2),
-                tick=str(tick),end=event["end"],risk=cfg.parameters["risk_percent"])
+                tick=str(tick),end=event["end"],risk=cfg.parameters["risk_percent"],fee_model=fee_mode)
             alert=create_alert(db,AlertInput(uid,cid,q["key"],key,"CALL" if event["side"]=="CE" else "PUT",
                 instant(event["decision"]),instant(event["decision"])+timedelta(minutes=1),
                 entry-tick if entry>tick else entry,entry+tick,entry,entry-distance,entry+2*distance,lot,snapshot))
@@ -83,7 +88,7 @@ def process(engine,uid,cid,params,event):
             buying=t.status=="pending"
             lot=a.lot_size
             tick=number(s["tick"])
-            model=ExecutionAssumptions(tick,params["slippage"],number(params["fee"]),D(0),timedelta(seconds=3))
+            model=ExecutionAssumptions(tick,params["slippage"],number(params["fee"]),D(0),timedelta(seconds=3),fee_estimator)
             book=Book(q["key"],number(q["bid"]),number(q["ask"]),q["bidQty"],q["askQty"],instant(q["at"]),instant(q["available"]))
             if buying:
                 if now>=utc(a.expires_at):
@@ -94,7 +99,12 @@ def process(engine,uid,cid,params,event):
                     continue
                 if not a.entry_low<=book.ask<=a.entry_high or 2*(book.ask-book.bid)>D(".02")*(book.bid+book.ask):
                     continue
-                budget=number(account.starting_capital)*number(s["risk"])/100-2*model.fixed_fee
+                if fee_estimator:
+                    buy_fee=fee_estimator("BUY",book.ask+tick*model.slippage_ticks,lot)
+                    sell_fee=fee_estimator("SELL",max(tick,a.stop-tick*model.slippage_ticks),lot)
+                else:
+                    buy_fee=sell_fee=model.fixed_fee
+                budget=number(account.starting_capital)*number(s["risk"])/100-buy_fee-sell_fee
                 qty=lot*min(params["maxLots"],int(budget//((book.ask-a.stop+2*tick*model.slippage_ticks)*lot)))
                 if qty<=0:
                     t.status="rejected"
@@ -107,7 +117,7 @@ def process(engine,uid,cid,params,event):
             estimate=estimate_fill(instrument_key=q["key"],side="BUY" if buying else "SELL",requested_quantity=qty,lot_size=lot,
                 cash=account.cash,owned_quantity=t.quantity,book=book,now=now,assumptions=model)
             if estimate.fill:
-                record_fill(db,user_id=uid,account_id=account.id,trade_id=t.id,event_id=uuid.uuid5(t.id,str(q["at"])),fill=estimate.fill,filled_at=book.received_at)
+                record_fill(db,user_id=uid,account_id=account.id,trade_id=t.id,event_id=uuid.uuid5(t.id,str(q["at"])),fill=estimate.fill,filled_at=book.received_at,fee_model=fee_mode)
             elif buying:
                 t.status="rejected"
                 t.reason=estimate.reason.replace("_"," ").capitalize()

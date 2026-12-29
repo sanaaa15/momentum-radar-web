@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from alembic import command
 from alembic.config import Config
 from backend.models import User
+from backend.local_settings import configure
 
 root = Path(__file__).resolve().parent.parent
 vapid_file = root / ".vapid-local.pem"
@@ -32,6 +33,7 @@ for line in secret_file.read_text().splitlines():
 os.environ["DATABASE_URL"] = "sqlite:///" + (root / "local-radar.db").as_posix()
 os.environ["APP_ORIGIN"] = "http://127.0.0.1:8912"
 os.environ["LOCAL_STATIC_DIR"] = str(root / "momentum-web" / "out")
+configure()
 command.upgrade(Config(str(root / "alembic.ini")), "head")
 engine = create_engine(os.environ["DATABASE_URL"])
 with Session(engine) as db, db.begin():

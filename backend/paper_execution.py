@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Callable, Literal
 
 from backend.paper_ledger import Fill
 
@@ -26,6 +26,7 @@ class ExecutionAssumptions:
     fixed_fee: Decimal
     fee_per_unit: Decimal
     max_quote_age: timedelta
+    fee_estimator: Callable[[str, Decimal, int], Decimal] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +86,25 @@ def estimate_fill(*, instrument_key: str, side: Literal["BUY", "SELL"], requeste
     quantity = (quantity // lot_size) * lot_size
     if quantity == 0:
         return reject("insufficient_cash_or_liquidity" if side == "BUY" else "insufficient_position_or_liquidity")
-    fees = assumptions.fixed_fee + assumptions.fee_per_unit * quantity
+    def fee_for(units: int) -> Decimal:
+        value = (assumptions.fee_estimator(side, price, units) if assumptions.fee_estimator
+                 else assumptions.fixed_fee + assumptions.fee_per_unit * units)
+        if not isinstance(value, Decimal) or not value.is_finite() or value < 0:
+            raise ValueError("Invalid estimated fee")
+        return value
+    if side == "BUY" and assumptions.fee_estimator:
+        low, high = 0, quantity // lot_size
+        while low < high:
+            middle = (low + high + 1) // 2
+            units = middle * lot_size
+            if price * units + fee_for(units) <= cash:
+                low = middle
+            else:
+                high = middle - 1
+        quantity = low * lot_size
+        if not quantity:
+            return reject("insufficient_cash_or_liquidity")
+    fees = fee_for(quantity)
     if side == "SELL" and cash + price * quantity < fees:
         return reject("insufficient_cash_for_fees")
     fill = Fill(side, quantity, price, fees)
