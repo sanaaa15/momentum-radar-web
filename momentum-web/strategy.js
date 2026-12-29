@@ -59,7 +59,7 @@ class WebStrategy {
   direction(d, tick) {
     if (!(tick > 0)) return 'NO_TICK';
     const decisionMinute = globalThis.RadarMarket.minuteOf(d.decision);
-    if (this.openingEnabled && decisionMinute >= 556 && decisionMinute < 565) {
+    if (this.openingEnabled && decisionMinute >= 556 && decisionMinute < 566) {
       const profile = this.openingProfile;
       const baseline = profile?.volumeByMinute?.[globalThis.RadarMarket.minuteOf(d.bar)];
       if (!(profile?.prevAtr5m > 0) || !Number.isFinite(profile.previousHigh) ||

@@ -39,16 +39,19 @@ test('opening profile uses prior sessions and the opening rule needs a high-volu
   assert.equal(signal.strong, true);
   assert.equal(signal.budgetPct, .2);
   assert.equal(RadarPortfolio.size({ ...signal, lot: 100 }, 50000, 10, Infinity), 1000);
+  const finalOpeningBar = { ...signal, bar: START + 9 * MIN, decision: START + 10 * MIN,
+    volume: profile.volumeByMinute[RadarMarket.minuteOf(START + 9 * MIN)] * 1.5 };
+  assert.equal(strategy.direction(finalOpeningBar, .05), 'CE');
 });
 
-test('opening rule rejects low relative volume and ends after the 09:24 candle', () => {
+test('opening rule rejects low relative volume and ends after the 09:25 close', () => {
   const profile = { previousHigh: 100, previousLow: 90, prevAtr5m: 2,
     volumeByMinute: { [RadarMarket.minuteOf(START)]: 100 } };
   const strategy = new WebStrategy(profile, { openingEnabled: true });
   const weak = { bar: START, decision: START + MIN, high: 102, low: 99, close: 101.8,
     range: 3, volume: 149 };
   assert.equal(strategy.direction(weak, .05), 'OPENING_RULES');
-  const afterWindow = { ...weak, bar: START + 9 * MIN, decision: START + 10 * MIN };
+  const afterWindow = { ...weak, bar: START + 10 * MIN, decision: START + 11 * MIN };
   assert.equal(strategy.direction(afterWindow, .05), 'WARMUP');
   assert.equal(new WebStrategy().openingEnabled, false);
 });
