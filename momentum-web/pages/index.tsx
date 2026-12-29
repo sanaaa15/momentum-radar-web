@@ -2,23 +2,9 @@ import { useEffect, useState, useRef, ReactNode } from "react";
 import Head from "next/head";
 import logo from "../logo.png";
 import { Copy, Check, X, ArrowRight, Search, Download } from "lucide-react";
-const origin = process.env.NEXT_PUBLIC_API_ORIGIN;
+import { browserApi, browserNotificationsEnabled, enableBrowserNotifications, subscribeBrowserScanner } from "../browser-runtime";
 async function api<T>(path: string, body?: unknown): Promise<T> {
-  if (!origin) throw Error("Market service is not configured.");
-  const res = await fetch(origin + "/api/v1/" + path, {
-    credentials: "include",
-    cache: "no-store",
-    headers: { "Content-Type": "application/json" },
-    method: body ? "POST" : "GET",
-    body: JSON.stringify(body),
-  });
-  if (!res.ok)
-    throw Error(
-      res.status === 401
-        ? "Sign in to the market service."
-        : "Request failed (" + res.status + ")",
-    );
-  return res.json();
+  return browserApi<T>(path, body);
 }
 type Signal = {
   id: string;
@@ -339,26 +325,9 @@ export default function Home() {
   const last = useRef<string | undefined>(undefined);
   async function desktopToggle() {
     try {
-      if (!origin) throw Error("Desktop notifications need the market service to be configured.");
-      if (!("Notification" in window) || !("serviceWorker" in navigator))
+      if (!("Notification" in window))
         throw Error("Desktop notifications unavailable");
-      if (!desktop && (await Notification.requestPermission()) !== "granted")
-        throw Error("Notifications blocked in browser settings");
-      const registration = await navigator.serviceWorker.ready;
-      const current = await registration.pushManager.getSubscription();
-      if (desktop && !current) {
-        notify(false);
-        return;
-      }
-      const sub =
-        current ??
-        (await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: (await api<{ key: string }>("push/key")).key,
-        }));
-      await api("push/subscriptions", { ...sub.toJSON(), inactive: desktop });
-      if (desktop) await sub.unsubscribe();
-      notify(!desktop);
+      notify(await enableBrowserNotifications(!desktop));
       warn("");
     } catch (e) {
       warn((e as Error).message);
@@ -404,23 +373,21 @@ export default function Home() {
   useEffect(() => {
     refresh();
     const timer = setInterval(refresh, 5000);
+    const unsubscribe = subscribeBrowserScanner(() => refresh());
     const click = (e: MessageEvent) => {
       if (e.data?.type === "show-signal") {
         location.hash = e.data.hash;
         refresh();
       }
     };
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker
-        .register("/notifications.js")
-        .then(() => navigator.serviceWorker.ready)
-        .then((r) => r.pushManager.getSubscription())
-        .then((s) => notify(!!s))
-        .catch(() => notify(false));
-      navigator.serviceWorker.addEventListener("message", click);
-    }
+    const hashChange = () => refresh();
+    window.addEventListener("hashchange", hashChange);
+    void browserNotificationsEnabled().then(notify).catch(() => notify(false));
+    if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", click);
     return () => {
       clearInterval(timer);
+      unsubscribe();
+      window.removeEventListener("hashchange", hashChange);
       navigator.serviceWorker?.removeEventListener("message", click);
     };
   }, []);
@@ -456,7 +423,7 @@ export default function Home() {
             </button>
           ))}
         </nav>
-        {connected && <b className="CALL">Upstox Connected</b>}
+        {connected && <b className="CALL">Upstox Connected · Browser Scan</b>}
         <button onClick={() => toggle(connected ? "Disconnect" : "Connect")}>
           {connected ? "Disconnect" : "Upstox Token"}
         </button>
@@ -545,7 +512,7 @@ export default function Home() {
                 "Market data will stop updating."
               ) : (
                 <>
-                  <p>Enter your Upstox access token to load market data.</p>
+                  <p>Enter your Upstox access token to scan directly in this browser. The token is encrypted in this browser profile. Keep Chrome open for live scanning and automatic paper trades.</p>
                   <label>
                     Access Token
                     <input
@@ -560,7 +527,7 @@ export default function Home() {
                 </>
               )}
               <p>{error}</p>
-              <button disabled={!origin} className="primary">
+              <button className="primary">
                 {modal} Upstox
               </button>
             </form>

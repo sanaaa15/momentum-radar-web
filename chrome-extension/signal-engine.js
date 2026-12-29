@@ -75,7 +75,8 @@
   function quoteError(q,key,now,d){
     if(!q||q.key!==key)return 'NO_QUOTE'
     Object.assign(d,{quote_at:q.at,quote_available:q.available,bid:q.bid,ask:q.ask,
-      bid_qty:q.bidQty??null,ask_qty:q.askQty??null})
+      bid_qty:q.bidQty??null,ask_qty:q.askQty??null,buy:q.buy??null,sell:q.sell??null,
+      volume:q.volume??null,ltq:q.ltq??null})
     if(!fresh(q,key,now))return 'STALE_QUOTE'
     if(!validBook(q))return 'INVALID_QUOTE'
     d.spread=2*(q.ask-q.bid)/(q.ask+q.bid)
@@ -159,10 +160,8 @@
       }
       const error=quoteError(quotes.get(d.option),d.option,now,d)
       if(error)return reject(error)
-      if(this.strategy){
-        const quote=quotes.get(d.option)
-        d.optionBar=quote.volumeBar===d.bar?quote.optionBar:null
-      }
+      const quote=quotes.get(d.option)
+      d.optionBar=quote?.volumeBar===d.bar?quote.optionBar:null
       if(this.run===d.side)return {...d,outcome:'SUPPRESSED',reason:'SAME_RUN'}
       if(this.strategy&&!this.strategy.accept(d))return reject('OPTION_LIQUIDITY')
       this.run=d.side
@@ -174,7 +173,7 @@
     constructor(signal){
       this.sign=signal.side==='CE'?1:-1
       this.row={}
-      for(const field of ['symbol','future','option','decision','side','end','entry_until','lot','atr'])this.row[field]=signal[field]
+      for(const field of ['symbol','future','option','decision','side','end','entry_until','lot','tick','atr'])this.row[field]=signal[field]
       this.row.state='PENDING'
       this.last=this.request=signal.decision
       this.lastExitBar=-1
@@ -270,9 +269,12 @@
   function publicSignal(r,futureExpiry){
     const bidSize=r.bid_qty,askSize=r.ask_qty
     const depthRatio=integer(bidSize)&&integer(askSize)&&bidSize>0&&askSize>0?bidSize/askSize:null
+    const distance=Math.max(r.tick,Math.ceil((1.5*((r.optionBar?.h??0)-(r.optionBar?.l??0)))/r.tick)*r.tick)
     const analysis={option:r.option,strike:r.strike,expiry:r.expiry,lot:r.lot,bid:r.bid,ask:r.ask,
       spread:r.spread,futureExpiry,close:r.close,price:r.price,ema5:r.ema5,ema13:r.ema13,vwap:r.vwap,
-      body:r.body,atr:r.atr,change:r.change,bar:r.bar,barDelayMs:r.delay_ms,bidSize,askSize,depthRatio}
+      body:r.body,atr:r.atr,change:r.change,bar:r.bar,barDelayMs:r.delay_ms,bidSize,askSize,depthRatio,
+      tick:r.tick,optionHigh:r.optionBar?.h,optionLow:r.optionBar?.l,stop:Math.max(r.tick,r.ask-distance),target:r.ask+2*distance,
+      buy:r.buy,sell:r.sell,volume:r.volume,ltq:r.ltq}
     return {symbol:r.symbol,side:r.side==='CE'?'CALL':'PUT',at:r.decision,
       volume:Math.round(r.ratio*100)/100,until:Math.min(r.decision+3001,r.trade_at+3001,r.quote_at+3001),
       baselineBars:r.baseline_bars,...(r.baseline_kind==='opening'?{baselineType:'opening'}:{}),

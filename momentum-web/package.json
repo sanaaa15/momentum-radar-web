@@ -14,6 +14,7 @@
   },
   "scripts": {
     "build": "node prepare.mjs && next build --webpack",
-    "test": "node visual.cjs"
+    "test": "node browser-runtime.e2e.cjs",
+    "test:visual": "node visual.cjs"
   }
 }

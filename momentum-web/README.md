@@ -1,35 +1,27 @@
-# Momentum Radar web app
+# Momentum Radar dashboard
 
-Each person opens the same HTTPS site and connects their own read-only Upstox Analytics Token. The browser connects directly to Upstox for that person's analysis. Keep tokens, market data and activity private. The site starts disconnected on a new browser profile. A remembered token is encrypted and kept in that site's browser storage. It reconnects on the next visit.
+The Cloudflare Pages dashboard uses the shared Chrome scanner directly in the browser. It needs no hosted Python API or local server. Connect an Upstox access token in the dashboard to start scanning the eligible NSE F&O universe.
 
-Click **Enable Desktop Alerts** on Windows or macOS. During the trading day, leave the browser tab open and the computer awake. A suspended tab or stopped browser can interrupt scanning. Chrome and operating system notification settings control banner visibility.
+The token is encrypted in the browser profile with Web Crypto and IndexedDB. Market data, alerts, alert actions, and paper records stay in that browser profile. The app does not send broker credentials or market data to a Momentum Radar server, and it never places broker orders.
 
-## Option Depth Research
+## Runtime limits
 
-Connect Upstox and enable **Observe Live Option Depth** in the research panel. This optional experiment uses the existing full-feed subscriptions for ATM calls and puts on RELIANCE, HDFCBANK, ICICIBANK, SBIN, AXISBANK, INFY, TCS and ITC. It does not change alerts, place orders or subscribe to additional instruments.
+- Keep the dashboard open in Chrome for scanning and automatic paper simulation. Closing Chrome, closing the tab, or sleeping the computer stops the scanner.
+- Browser notifications use the Notifications API while the page is running. A browser-only setup cannot deliver new alerts after Chrome has closed.
+- Paper records are local to the browser profile. They do not synchronize between devices. The existing shared paper engine uses top-of-book quotes and simulated one-tick slippage. Its P&L report estimates NSE option charges and does not reproduce broker contract notes.
+- The Replay and Algo configuration APIs still require browser-side implementations. They are not provided by the existing trial Worker.
+- A browser WebSocket connection and API CORS behavior must be verified with the user’s Upstox token before claiming live connectivity.
 
-The top bid and ask quantities are resting orders. They can be cancelled and do not count individual buyers or sellers. Bid-heavy means at least 65% of the combined top-level quantity is on the bid; ask-heavy means at most 35%. Other samples are balanced. A sample needs at least one lot on each side, a spread of at most 2% and a feed timestamp within three seconds of receipt. Feed timestamps do not establish the age of each individual resting order.
+## Build and tests
 
-Each option is sampled at most once per minute. The experiment compares the initial ask with the first eligible bid 60–70 seconds later. Missing follow-up quotes are marked missed. The dashboard shows positive outcomes and average percentage returns by group. Results exclude fees and slippage and are correlated across options and time. They cannot establish an independent win probability.
+From `momentum-web` run:
 
-Samples are held in worker memory and can be exported as a CSV for private analysis. Disconnecting or reloading clears them. At most 8,000 samples are retained, with removed samples counted in the panel. No observations are uploaded. Keep exports private in accordance with Upstox’s market-data policy.
+```sh
+npm ci
+npm run build
+npm test
+```
 
-The scanner waits for a 14-bar ATR. Both EMAs must slope in the trade direction and be separated by at least 0.5 ATR. At least two of the last three moves must align, with a net move of at least 1 ATR. The one-minute close must clear the preceding ten-minute extreme by 0.1 ATR, finish in the directional 15% of the candle and be on the matching side of VWAP. The body must cover 65% of the range and volume must reach twice the preceding three-minute mean. A move more than 1.5 ATR from EMA 5 requires a pullback of at least 0.5 ATR and a new qualifying close. Alerts require five lots traded in the option during that minute and a fresh book with a spread of at most 2% and at least one lot on each side. A continuous setup generates one alert.
+`npm test` runs a Playwright browser-flow test with mocked scanner responses. `npm run test:visual` captures the current layout and should be used with a separate screenshot output directory when comparing designs.
 
-The entry needs a retest, a completed pullback or a breakout from a tight three-minute base. For a tight base the three closes must stay within 0.5 ATR on the correct side of EMA 13 and VWAP, followed by a 1.25 ATR move, 2.5Ã— volume and a close in the directional 10% of the range. The option must finish higher in the top 20% of its range with a body of at least half the range.
-
-Three of four confirmations are required for a live alert, and automatic replay entries require all four. These are 2.5Ã— relative volume, a 1.25 ATR three-minute move, an 80% body and a close in the directional 10% of the range. Three confirmations allocate up to â‚¹12,500 and four allocate up to â‚¹20,000. Whole lots are limited by available cash and liquidity. Only one position can be active per stock.
-
-**Historical Replay** uses the same futures rules and a separate â‚¹50,000 account. Connect Upstox and choose a recent trading date. It loads the current instrument list, checks NFO hours and fetches one-minute candles. Loading the full universe can take several minutes. Play, step one minute at a time, or run to the close. It automatically sizes trades using the completed option candle's volume as a liquidity ceiling. Fills use the next option candle's open and marks use completed closes. Historical candles lack depth, spreads and tick timing, so the results are estimates. Incomplete histories stop new signals at the first gap. Contracts absent from the current list cannot be reconstructed. Replay does not send desktop notifications or modify live trades.
-
-The daily paper account starts with â‚¹50,000. Choose **Take Paper Trade** within one minute of an alert. The simulator reserves the suggested quantity, then waits up to ten seconds for a fresh eligible ask and a current futures trade. The 1.5 ATR stop and 3 ATR target use completed futures candles. After a favourable close of at least 1.5 ATR, the stop trails the best close by 1 ATR. A 5% premium drop generates a warning. Manual and automatic exits wait for a fresh bid with sufficient size. Gross P&L uses the last bid for open positions and the exit bid for closed positions. The ledger stays in this browser profile. Keep a single dashboard tab open during the session.
-
-## Build and preview
-
-Run `node momentum-web/build.mjs` from the repository root. To preview locally, run `python -m http.server 8785 --bind 127.0.0.1 --directory momentum-web/dist` and open http://localhost:8785.
-
-## Cloudflare Pages
-
-Connect a private GitHub repository containing the two source directories `momentum-web` and `chrome-extension` to a Cloudflare Pages project. Set the production branch to `main`, framework preset to None, build command to `node momentum-web/build.mjs`, and output directory to `momentum-web/dist`. No deployment secrets or environment variables are needed. Use the same production link on both computers. Each push to the production branch rebuilds the site. The new version loads on the next visit or refresh. An open page shows **Load update** when it detects a new version, so the scanner can stay connected until you choose to reload. Restrict the production URL to the intended users where supported by your hosting setup.
-
-The build downloads Upstox's public instrument list and packages only NSE equity derivative identifiers and contract specifications. The browser uses this snapshot if the public download fails. Rebuild to refresh it after contract expiry. The bundle contains no credentials, prices or trading records. Each user supplies their own token and accesses their own direct broker feed.
+Cloudflare Pages uses the static output in `dist`. Set the framework preset to None, the build command to `node momentum-web/build.mjs`, and the output directory to `momentum-web/dist`. This browser-only build requires no backend URL or deployment secrets.
