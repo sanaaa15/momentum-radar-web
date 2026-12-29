@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Momentum Radar private journal</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="browser-storage.js" defer></script>
+  <script src="market-api.js" defer></script>
+  <script src="journal.js" defer></script>
+</head>
+<body class="alert-window">
+  <main>
+    <section>
+      <h2>Export private signal and paper-trade log</h2>
+      <p>Choose a trading date. The file contains the scanner’s recorded decisions, simulated outcomes and risk alerts.</p>
+      <p><input id="day" type="date" aria-label="Trading date"></p>
+      <button id="download" type="button">Download JSONL</button>
+      <p id="status" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

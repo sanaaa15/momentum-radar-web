@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Upstox option chart · Momentum Radar</title>
+  <link rel="stylesheet" href="upstox-chart.css">
+  <script src="upstox-chart.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="radar48.png" alt=""> Momentum Radar</div>
+    <div class="source">Upstox market data</div>
+  </header>
+  <main>
+    <div class="contract-row">
+      <div><h1 id="contract">Option chart</h1><p id="expiry"></p></div>
+      <div class="premium"><span>Last traded premium</span><strong id="price">—</strong><small id="trade-time">Waiting for live feed</small></div>
+    </div>
+    <div class="toolbar">
+      <div class="ranges" aria-label="Chart range">
+        <button data-range="30" type="button">30 min</button>
+        <button data-range="60" type="button" class="selected" aria-pressed="true">1 hour</button>
+        <button data-range="0" type="button">Full day</button>
+      </div>
+      <span class="interval">1-minute candles · IST</span>
+      <span id="status" role="status">Connecting…</span>
+      <button id="retry" type="button" hidden>Retry</button>
+    </div>
+    <div class="chart">
+      <div id="ohlc" aria-live="off">Hover a candle for OHLC and volume</div>
+      <canvas id="plot" aria-label="Intraday option candlestick and volume chart"></canvas>
+      <p id="history-status" role="status"></p>
+    </div>
+  </main>
+</body>
+</html>

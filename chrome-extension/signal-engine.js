@@ -1,7 +1,7 @@
 (() => {
   const M=globalThis.RadarMarket||(typeof require==='function'?require('./market-api.js'):null)
   const {MIN,dayOf,minuteOf,dayStart,finite}=M
-  const MIN_VOLUME=5, BAR_AGE=5000, QUOTE_AGE=3000, LATENCY=250
+  const MIN_VOLUME=5, BAR_AGE=5000, QUOTE_AGE=2000, LATENCY=250
   const near=(a,b)=>Math.abs(a-b)<=1e-10*Math.max(1,Math.abs(a),Math.abs(b))
   const integer=n=>Number.isSafeInteger(n)
   const fresh=(item,key,now,age=QUOTE_AGE)=>item&&item.key===key&&integer(item.at)&&
@@ -56,6 +56,43 @@
     if(sign*d.change<=0)return 'MOVEMENT'
     if(sign*d.body<.30&&!near(sign*d.body,.30))return 'BODY'
     return sign>0?'CE':'PE'
+  }
+  class DualRegimeStrategy{
+    constructor(profile=null,{paperCash=500000}={}){this.profile=profile;this.paperCash=paperCash;this.bars=[];this.volumes=[]}
+    observe(d){
+      d.previous20Volume=this.volumes.length>=20?this.volumes.slice(-20).reduce((a,b)=>a+b,0)/20:null
+      this.bars.push({start:d.bar,high:d.high,low:d.low,close:d.close,volume:d.volume})
+      if(this.bars.length>30)this.bars.shift()
+      this.volumes.push(d.volume);if(this.volumes.length>20)this.volumes.shift()
+    }
+    direction(d){
+      const p=this.profile,slot=minuteOf(d.bar),at=minuteOf(d.decision)
+      if(!p)return 'NO_PRIOR_PROFILE'
+      if(at>=556&&at<565){
+        if(!finite(p.previousHigh)||!finite(p.previousLow)||!finite(p.prevAtr5m)||p.prevAtr5m<=0)return 'NO_OPENING_BASELINE'
+        const strength=d.range?(d.close-d.low)/d.range:0,base=p.volumeByMinute?.[slot]
+        if(!finite(base)||base<=0)return 'NO_HISTORICAL_VOLUME'
+        const up=d.close>p.previousHigh&&strength>=.70&&d.volume>=1.5*base
+        const down=d.close<p.previousLow&&strength<=.30&&d.volume>=1.5*base
+        if(up||down){Object.assign(d,{regime:'OPENING',riskDistance:.5*p.prevAtr5m,timeStop:8,maxSpread:.025,
+          baseline:base,ratio:d.volume/base,baseline_bars:0,baseline_kind:'opening'});return up?'CE':'PE'}
+        return 'OPENING_RULES'
+      }
+      if(at<565||at>=885)return 'OUTSIDE_ENTRY_WINDOW'
+      const prior=this.bars.filter(b=>b.start<d.bar).slice(-5)
+      if(prior.length<5)return 'BREAKOUT_WARMUP'
+      let base=p.volumeByMinute?.[slot]
+      if(at>=586&&finite(d.previous20Volume))base=d.previous20Volume
+      if(!finite(base)||base<=0)return 'NO_HISTORICAL_VOLUME'
+      if(d.volume<1.8*base)return 'LOW_VOLUME'
+      if(!finite(d.atr)||d.atr<=0||Math.abs(d.close-d.vwap)>2*d.atr)return 'VWAP_CHASE'
+      const up=d.ema5>d.ema13&&d.close>d.vwap&&d.close>Math.max(...prior.map(b=>b.high))
+      const down=d.ema5<d.ema13&&d.close<d.vwap&&d.close<Math.min(...prior.map(b=>b.low))
+      if(up||down){Object.assign(d,{regime:'INTRADAY',riskDistance:d.atr,timeStop:15,maxSpread:.012,
+        baseline:base,ratio:d.volume/base,baseline_bars:at>=586&&finite(d.previous20Volume)?20:0,
+        baseline_kind:at>=586&&finite(d.previous20Volume)?'rolling':'historical'});return up?'CE':'PE'}
+      return 'INTRADAY_RULES'
+    }
   }
   function atm(options,side,price,day){
     let best=null
@@ -151,7 +188,7 @@
       return {...d,outcome:'CANDIDATE'}
     }
     evaluate(b,now,trade,quotes,seed=false){
-      const d=this.candidate(b,now,trade,seed)
+      let d=this.candidate(b,now,trade,seed)
       if(d.outcome!=='CANDIDATE')return d
       const reject=reason=>{
         this.run=null
@@ -159,12 +196,25 @@
       }
       const error=quoteError(quotes.get(d.option),d.option,now,d)
       if(error)return reject(error)
+      const selectedQuote=quotes.get(d.option)
+      if(this.strategy){
+        if(!finite(selectedQuote.delta)||Math.abs(selectedQuote.delta)<.45||Math.abs(selectedQuote.delta)>.60)
+          return reject('DELTA_UNAVAILABLE_OR_OUT_OF_RANGE')
+        if(!finite(d.bid_qty)||!finite(d.ask_qty)||d.bid_qty<2*d.lot||d.ask_qty<2*d.lot)return reject('OPTION_LIQUIDITY')
+        if(d.spread>(d.maxSpread||.012)&&!near(d.spread,d.maxSpread||.012))return reject('WIDE_SPREAD')
+        d.delta=selectedQuote.delta;d.optionRisk=d.riskDistance*Math.abs(d.delta)
+        if(!finite(d.optionRisk)||d.optionRisk<=0)return reject('INVALID_RISK_DISTANCE')
+        d.paperCash=this.strategy.paperCash
+        d.estimatedCosts=40+selectedQuote.ask*d.lot*.003
+        const estimatedSlippage=2*d.tick*d.lot
+        if(!finite(d.paperCash)||d.paperCash<=0||d.optionRisk*d.lot+d.estimatedCosts+estimatedSlippage>d.paperCash*.01)
+          return reject('RISK_EXCEEDS_1_PERCENT_PAPER_CASH')
+      }
       if(this.strategy){
         const quote=quotes.get(d.option)
         d.optionBar=quote.volumeBar===d.bar?quote.optionBar:null
       }
       if(this.run===d.side)return {...d,outcome:'SUPPRESSED',reason:'SAME_RUN'}
-      if(this.strategy&&!this.strategy.accept(d))return reject('OPTION_LIQUIDITY')
       this.run=d.side
       return {...d,outcome:'ALERT',reason:'QUALIFIED'}
     }
@@ -174,19 +224,27 @@
     constructor(signal){
       this.sign=signal.side==='CE'?1:-1
       this.row={}
-      for(const field of ['symbol','future','option','decision','side','end','entry_until','lot','atr'])this.row[field]=signal[field]
+      for(const field of ['symbol','future','option','decision','side','end','entry_until','lot','atr','optionRisk','riskDistance','regime','timeStop','delta','tick'])this.row[field]=signal[field]
       this.row.state='PENDING'
       this.last=this.request=signal.decision
       this.lastExitBar=-1
     }
     fill(now,price,underlying){
       const r=this.row
-      Object.assign(r,{state:'OPEN',entry:price,filled:now,underlying,
-        stop:underlying-this.sign*1.5*r.atr,target:underlying+this.sign*3*r.atr})
+      const slip=r.tick||0
+      const enhanced=finite(r.optionRisk)&&r.optionRisk>0
+      Object.assign(r,{state:'OPEN',entry:price+slip,filled:now,underlying,quantity:r.lot,
+        entrySlippage:slip,exitSlippage:slip,
+        stop:enhanced?price+slip-r.optionRisk:underlying-this.sign*1.5*r.atr,
+        target:enhanced?price+slip+2*r.optionRisk:underlying+this.sign*3*r.atr,
+        estimatedCosts:enhanced?40+(price+slip)*r.lot*.0015:0})
     }
     settle(now,price){
       const r=this.row
-      Object.assign(r,{state:'CLOSED',exit:price,exited:now,net:Math.round((price-r.entry)*(r.quantity??r.lot)*100)/100})
+      const quantity=r.quantity??r.lot,exit=price-(r.exitSlippage||r.tick||0)
+      const costs=40+(r.entry+exit)*quantity*.0015
+      Object.assign(r,{state:'CLOSED',exit,exited:now,estimatedCosts:costs,
+        gross:(exit-r.entry)*quantity,net:Math.round(((exit-r.entry)*quantity-costs)*100)/100})
     }
     step(now,{quote,trade,completed}={}){
       const r=this.row
@@ -199,18 +257,34 @@
         Object.assign(r,{state:'UNRESOLVED',reason:r.state==='EXIT'?'NO_EXIT_BID':'NO_EXIT_BAR'});return {...r}
       }
       if(r.state==='OPEN'){
-        if(!completed||completed.key!==r.future||!(r.filled<completed.start+MIN&&
-          completed.start+MIN<=completed.available&&completed.available<=now)||
-          now-(completed.start+MIN)>BAR_AGE||completed.start<=this.lastExitBar)return null
-        this.lastExitBar=completed.start
-        if(r.protect&&this.sign*(completed.c-r.underlying)>=1.5*r.atr){
-          const next=completed.c-this.sign*r.atr
-          if(this.sign*(next-r.stop)>0){r.stop=next;r.trailing=true}
+        if(!finite(r.optionRisk)){
+          if(!completed||completed.key!==r.future||!(r.filled<completed.start+MIN&&completed.start+MIN<=completed.available&&completed.available<=now)||
+            now-(completed.start+MIN)>BAR_AGE||completed.start<=this.lastExitBar)return null
+          this.lastExitBar=completed.start
+          const legacyReason=this.sign*(completed.c-r.stop)<=0?'STOP':this.sign*(completed.c-r.target)>=0?'TARGET':
+            completed.start+MIN>=r.end-15*MIN?'EOD':null
+          if(!legacyReason)return null
+          Object.assign(r,{state:'EXIT',reason:legacyReason,exit_decision:now,exit_bar:completed.start})
+          this.request=now;return {...r}
         }
-        const reason=this.sign*(completed.c-r.stop)<=0?(r.trailing?'TRAIL':'STOP'):this.sign*(completed.c-r.target)>=0?'TARGET':
-          completed.start+MIN>=r.end-15*MIN?'EOD':null
+        let reason=null
+        const freshQuote=fresh(quote,r.option,now)&&quote.available===now&&finite(quote.bid)&&quote.bid>0
+        if(freshQuote){
+          const bid=quote.bid,perShareCost=(40+(r.entry+bid)*r.quantity*.0015)/r.quantity
+          if(bid>=r.entry+r.optionRisk)r.stop=Math.max(r.stop,r.entry+perShareCost)
+          if(bid<=r.stop)reason='STOP'
+          else if(bid>=r.target)reason='TARGET'
+          else if(now-r.filled>=(r.timeStop||15)*MIN&&bid<r.entry+.5*r.optionRisk)reason='TIME'
+          else if(now>=r.end-20*MIN)reason='EOD'
+        }
+        if(!reason&&completed&&completed.key===r.future&&r.filled<completed.start+MIN&&
+          completed.start+MIN<=completed.available&&completed.available<=now&&
+          now-(completed.start+MIN)<=BAR_AGE&&completed.start>this.lastExitBar){
+          this.lastExitBar=completed.start
+          if(this.sign*(completed.c-r.underlying)<=-r.riskDistance)reason='FUTURES_INVALIDATION'
+        }
         if(!reason)return null
-        Object.assign(r,{state:'EXIT',reason,exit_decision:now,exit_bar:completed.start})
+        Object.assign(r,{state:'EXIT',reason,exit_decision:now,exit_bar:completed?.start??null})
         this.request=now
         return {...r}
       }
@@ -272,11 +346,12 @@
     const depthRatio=integer(bidSize)&&integer(askSize)&&bidSize>0&&askSize>0?bidSize/askSize:null
     const analysis={option:r.option,strike:r.strike,expiry:r.expiry,lot:r.lot,bid:r.bid,ask:r.ask,
       spread:r.spread,futureExpiry,close:r.close,price:r.price,ema5:r.ema5,ema13:r.ema13,vwap:r.vwap,
-      body:r.body,atr:r.atr,change:r.change,bar:r.bar,barDelayMs:r.delay_ms,bidSize,askSize,depthRatio}
+      body:r.body,atr:r.atr,change:r.change,bar:r.bar,barDelayMs:r.delay_ms,bidSize,askSize,depthRatio,
+      regime:r.regime||'LEGACY',delta:r.delta??null,riskDistance:r.riskDistance??null,optionRisk:r.optionRisk??null}
     return {symbol:r.symbol,side:r.side==='CE'?'CALL':'PUT',at:r.decision,
       volume:Math.round(r.ratio*100)/100,until:Math.min(r.decision+3001,r.trade_at+3001,r.quote_at+3001),
-      baselineBars:r.baseline_bars,...(r.baseline_kind==='opening'?{baselineType:'opening'}:{}),
-      ...(r.strong!==undefined?{strong:r.strong,setup:r.setup}:{}),analysis}
+      baselineBars:r.baseline_bars,baselineType:r.baseline_kind||'legacy',
+      ...(r.strong!==undefined?{strong:r.strong,setup:r.setup,confirmed:r.confirmed}:{}),analysis}
   }
   function riskEvent(row,quote,now){
     const reference=row.analysis?.ask
@@ -285,6 +360,6 @@
     return {kind:'RISK_ALERT',id:publicId(row),symbol:row.symbol,side:row.side,option:quote.key,
       signalAt:row.at,at:now,reference,bid:quote.bid,drop:Math.round(10000*(1-quote.bid/reference))/100}
   }
-  globalThis.RadarEngine={Indicators,Scanner,Paper,Timeline,direction,atm,fresh,freshTrade,validBook,validBar,publicSignal,publicId,riskEvent}
+  globalThis.RadarEngine={Indicators,Scanner,Paper,Timeline,DualRegimeStrategy,direction,atm,fresh,freshTrade,validBook,validBar,publicSignal,publicId,riskEvent}
   if(typeof module!=='undefined')module.exports=globalThis.RadarEngine
 })()

@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Momentum Radar",
+  "version": "2.0.0",
+  "minimum_chrome_version": "120",
+  "description": "Private Upstox market scanning, CALL and PUT alerts, and the 8:30 AM IST brief directly in Chrome.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtAuyO6MJRZGR+0X3ZcN+Id0gG0bffvNgcpXbXnPwyK4e/DXa3pDy3j8x/fmMNfPsUGpp0abqU93LqsGEdP78NkCpmiqOXYrG7NKrv7vugBIpCKierEMAp442y4Bmb3/plkjXRXMkxp875RvrF+DwKdsP5kwr9R7BFvppV6Y/cwVre7XWtUekNzrwLo3ykpdrBIcenZeH1w2/3sV2wu9Qh+99/nN3zEiZx/lG+x7epHi1RRhtXNzkWrI5cbi2c/Z91O8kSqTq74tINniyEr9ocdgMF62AfqkBwKl5zFA0rjiAiMNKl2aKZ5kXExZx/y6h0cLgjHpcJWS+S75cNOdSDwIDAQAB",
+  "permissions": [
+    "notifications",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://api.upstox.com/*",
+    "https://assets.upstox.com/*",
+    "https://api.kite.trade/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Momentum Radar"
+  },
+  "icons": {
+    "16": "radar16.png",
+    "32": "radar32.png",
+    "48": "radar48.png",
+    "128": "radar128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; connect-src https://api.upstox.com https://assets.upstox.com https://api.kite.trade wss://*.upstox.com; object-src 'none'"
+  }
+}

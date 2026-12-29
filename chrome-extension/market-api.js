@@ -61,6 +61,10 @@
     }
     calendar(day){return this.get('v2/market/timings/'+day)}
     intraday(key){return this.get('v3/historical-candle/intraday/'+keyPath(key)+'/minutes/1').then(d=>d.candles)}
+    optionGreeks(keys){
+      if(!Array.isArray(keys)||!keys.length||keys.length>50)throw new TypeError('Expected 1–50 option keys')
+      return this.get('v3/market-quote/option-greek?instrument_key='+keys.map(keyPath).join(','))
+    }
     history(key,unit,to,from){
       return this.get('v3/historical-candle/'+keyPath(key)+'/'+unit+'/1/'+to+'/'+from).then(d=>d.candles)
     }
@@ -154,14 +158,31 @@
     const dates=[...sessions.keys()].sort()
     const sample=dates.filter(date=>[...sessions.get(date).keys()].some(slot=>slot<569)).slice(-10)
     if(sample.length<6||sample.at(-1)!==dates.at(-1)||dayStart(day)-dayStart(sample.at(-1))>7*DAY)return null
-    const typical={}
+    const typical={},volumeByMinute={}
     for(let slot=555;slot<569;slot++){
       const volumes=sample.map(date=>sessions.get(date).get(slot)?.v).filter(finite)
       if(volumes.length>=5)typical[slot]=median(volumes)
     }
+    for(let slot=555;slot<930;slot++){
+      const volumes=sample.map(date=>sessions.get(date).get(slot)?.v).filter(finite)
+      if(volumes.length===10)volumeByMinute[slot]=volumes.reduce((sum,v)=>sum+v,0)/volumes.length
+    }
     const last=sessions.get(sample.at(-1)),tail=[...last.keys()].filter(slot=>slot>=870).sort((a,b)=>a-b)
     if(!Object.keys(typical).length||tail.length<30||tail.at(-1)<925)return null
-    return {typical,seed:tail.slice(-30).map(slot=>{const b=last.get(slot);return [b.h,b.l,b.c]})}
+    const bars=[...last.values()].sort((a,b)=>a.start-b.start)
+    const previousHigh=Math.max(...bars.map(b=>b.h)),previousLow=Math.min(...bars.map(b=>b.l))
+    const five=[]
+    for(let i=0;i+4<bars.length;i+=5){
+      const group=bars.slice(i,i+5)
+      if(group.length===5&&group.every((b,j)=>j===0||b.start===group[j-1].start+MIN))
+        five.push({h:Math.max(...group.map(b=>b.h)),l:Math.min(...group.map(b=>b.l)),c:group.at(-1).c})
+    }
+    const ranges=[]
+    for(let i=1;i<five.length;i++)ranges.push(Math.max(five[i].h-five[i].l,
+      Math.abs(five[i].h-five[i-1].c),Math.abs(five[i].l-five[i-1].c)))
+    const prevAtr5m=ranges.length>=14?ranges.slice(-14).reduce((a,b)=>a+b,0)/14:null
+    return {typical,volumeByMinute,previousHigh,previousLow,prevAtr5m,
+      seed:tail.slice(-30).map(slot=>{const b=last.get(slot);return [b.h,b.l,b.c]})}
   }
   function dailyMove(raw,previous,before){
     const candles=new Map()

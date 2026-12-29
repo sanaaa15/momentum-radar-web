@@ -12,6 +12,8 @@
       this.recordRow=record;this.onAlert=alert;this.onRisk=risk;this.onExit=exit;this.getTaken=taken;this.onChart=chart
       this.observeQuote=observeQuote
       this.open=false;this.packet=0;this.stamp=0;this.offset=0;this.rows=[];this.risks=[];this.exits=[];this.triggered=new Set()
+      this.realizedR=0;this.cooldowns=new Map();this.halted=false
+      this.greeks=new Map()
       for(const info of lines){
         const line=new Timeline(info,session,{paper,strategy:strategy?.(info)})
         this.lines.set(info.future.key,line)
@@ -27,6 +29,20 @@
     }
     record(line,now,item,seed=false){
       const records=line.record(now,item,seed)
+      for(let i=0;i<records.length;i++){
+        const row=records[i]
+        if(row.outcome==='ALERT'){
+          const cooldown=this.cooldowns.get(row.symbol)||0
+          const active=[...this.lines.values()].reduce((n,x)=>n+x.positions.filter(p=>['PENDING','OPEN','EXIT'].includes(p.row.state)).length,0)
+          const reason=this.halted||this.realizedR<=-2.5?'DAILY_LOSS_LIMIT':now<cooldown?'STOP_OUT_COOLDOWN':active>2?'MAX_CONCURRENT_POSITIONS':null
+          if(reason){line.positions=line.positions.filter(p=>p.row.decision!==row.decision);records[i]={...row,outcome:'REJECT',reason}}
+        }
+        if(row.state==='CLOSED'&&Number.isFinite(row.net)&&Number.isFinite(row.optionRisk)&&row.optionRisk>0){
+          this.realizedR+=row.net/((row.quantity||row.lot||1)*row.optionRisk)
+          if(row.reason==='STOP'||row.reason==='FUTURES_INVALIDATION')this.cooldowns.set(row.symbol,now+15*MIN)
+          if(this.realizedR<=-2.5)this.halted=true
+        }
+      }
       for(const row of records){
         this.recordRow(row)
         if(row.outcome==='ALERT'){
@@ -45,6 +61,8 @@
       }
     }
     quote(line,q,now){
+      const greek=this.greeks.get(q.key)
+      if(greek&&now-greek.at<=30000)q.delta=greek.delta
       this.record(line,now,q)
       if(this.observeQuote&&line.atm.has(q.key)){
         try{this.observeQuote(q,this.contracts.get(q.key),now)}catch{} // Research must not interrupt the scanner.
@@ -60,6 +78,12 @@
         this.recordRow(event)
         this.onRisk(event)
       }
+    }
+    setGreek(key,delta,at=Date.now()){
+      if(!this.contracts.has(key)||!finite(delta)||!Number.isSafeInteger(at))return
+      this.greeks.set(key,{delta,at})
+      const owner=this.owners.get(key),quote=owner?.quotes.get(key)
+      if(quote)quote.delta=delta
     }
     receive(packet,now=Date.now()){
       const status=packet.marketInfo?.segmentStatus?.NSE_FO
@@ -192,6 +216,7 @@
       this.backfillBusy=false;this.backfillRetry=new Map();this.nextConnect=0;this.nextPulse=0
       this.timer=null;this.lastSocketMessage=0;this.authorizedUrl=null;this.brief=null
       this.lastSubscription=0
+      this.greeksNext=0;this.greeksBusy=false
     }
     async start(authorizedUrl=null){
       try{
@@ -248,6 +273,7 @@
         if(!this.socket&&!this.connecting&&now>=this.nextConnect)this.openSocket().catch(()=>{})
         if(this.socket?.readyState===1&&now-this.lastSocketMessage>30000&&now>=session.start)this.socket.close()
         this.updateSubscriptions()
+        if(this.engine.open&&now>=this.greeksNext)this.refreshGreeks().catch(()=>{})
         if(this.engine.open&&!this.backfillBusy)this.backfill().catch(()=>{})
       }else if(now>=session.end&&this.socket){this.socket.close()}
       this.engine.stopTick(now)
@@ -256,6 +282,21 @@
         this.refreshBrief()
         this.publish()
       }
+    }
+    async refreshGreeks(){
+      if(this.greeksBusy||!this.active||!this.engine)return
+      this.greeksBusy=true;this.greeksNext=Date.now()+5000
+      try{
+        const keys=[...new Set([...this.engine.lines.values()].flatMap(line=>[...line.atm]))]
+        for(let i=0;i<keys.length&&this.active;i+=50){
+          const data=await this.api.optionGreeks(keys.slice(i,i+50))
+          const byKey=new Map()
+          for(const row of Object.values(data||{}))if(typeof row?.instrument_token==='string'&&finite(row.delta))byKey.set(row.instrument_token,row.delta)
+          for(const key of keys.slice(i,i+50)){
+            const delta=byKey.get(key);if(finite(delta))this.engine.setGreek(key,delta,Date.now())
+          }
+        }
+      }finally{this.greeksBusy=false}
     }
     async openSocket(){
       if(!this.active||this.connecting||this.socket)return
@@ -325,7 +366,8 @@
       const saved=await this.storage?.get('market-context-'+this.day).catch(()=>null)
       if(saved){
         for(const [key,profile] of Object.entries(saved.openings||{})){
-          const line=this.engine.lines.get(key);if(line)line.scanner.profile=profile
+          const line=this.engine.lines.get(key);if(line){line.scanner.profile=profile
+            if(line.scanner.strategy)line.scanner.strategy.profile=profile}
         }
         this.daily=new Map(saved.daily||[])
         this.previousDay=saved.previousDay||null
@@ -344,7 +386,8 @@
           if(line.scanner.profile)return
           try{
             const raw=await this.api.history(info.future.key,'minutes',addDays(this.day,-1),addDays(this.day,-24))
-            if(this.active)line.scanner.profile=openingProfile(raw,this.day)
+            if(this.active){line.scanner.profile=openingProfile(raw,this.day)
+              if(line.scanner.strategy)line.scanner.strategy.profile=line.scanner.profile}
           }catch{}
         },active)
       }

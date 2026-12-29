@@ -1,0 +1,24 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6fb;color:#20213b;font:14px/1.4 "Segoe UI",system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;background:#fff;border-bottom:1px solid #e3e5ee;padding:14px 28px}
+.brand{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:700}
+.brand img{width:29px;height:29px}
+.source{font-size:13px;color:#555c74}
+main{max-width:1500px;margin:auto;padding:25px 30px}
+.contract-row,.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}
+h1{font-size:30px;margin:0;letter-spacing:-.5px}
+p{margin:5px 0;color:#555c74}
+.premium{display:flex;flex-direction:column;text-align:right}
+.premium span,.premium small{color:#555c74}
+.premium strong{font-size:30px;color:#272047;font-variant-numeric:tabular-nums}
+.toolbar{margin:18px 0 12px;justify-content:flex-start;flex-wrap:wrap}
+button{border:1px solid #dcdcea;background:#fff;color:#484177;border-radius:6px;padding:7px 13px;font:600 13px "Segoe UI",sans-serif;cursor:pointer}
+button.selected{background:#583ecd;border-color:#583ecd;color:white}
+.ranges{display:flex;gap:5px}
+.interval,#status{font-size:13px;color:#555c74}
+#status{margin-left:auto}
+.chart{border:1px solid #e3e5ee;background:#fff;border-radius:12px;padding:15px 18px}
+#ohlc{height:25px;font-size:13px;color:#555c74;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100%;height:68vh;min-height:360px;cursor:crosshair}
+#history-status{min-height:18px;font-size:12px}
+@media(max-width:600px){main{padding:14px}.contract-row{align-items:flex-start}h1,.premium strong{font-size:21px}header{padding:12px 14px}.chart{padding:10px}}

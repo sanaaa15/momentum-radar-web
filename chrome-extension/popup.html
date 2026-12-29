@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Momentum Radar</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <article id="signal-only" hidden aria-live="polite">
+    <div class="row"><span id="focus-side" class="side CALL"></span><strong id="focus-symbol"></strong><time id="focus-time"></time></div>
+    <small id="focus-details"></small>
+    <div id="focus-analysis"></div>
+    <div class="focus-actions"><button id="dismiss-focus" type="button">Dismiss</button><button id="view-scanner" type="button">View all</button></div>
+  </article>
+  <div id="dashboard">
+  <header><img src="radar48.png" alt=""><h1>Momentum Radar</h1><button id="toggle">Mute</button></header>
+  <main>
+    <div class="bar"><b id="state">Connecting…</b><span>Today's alerts · IST</span></div>
+    <div id="warning" role="status"></div>
+    <article id="test-alert" hidden aria-live="polite">
+      <div class="row"><span class="side CALL">TEST CALL</span><strong>DEMO</strong><time id="test-time"></time></div>
+      <small>Sample alert · no trade signal</small>
+      <button id="dismiss-test" type="button">Dismiss</button>
+    </article>
+    <form id="token-form" hidden>
+      <label for="token">Upstox Analytics Token</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" maxlength="4096" required>
+      <label id="remember-option" hidden><input id="remember-token" type="checkbox"> Remember token securely</label>
+      <button id="connect" type="submit">Connect scanner</button>
+      <button id="retry-saved" type="button" hidden>Retry saved token</button>
+    </form>
+    <article id="brief" hidden></article>
+    <h2 id="history-heading">Today's signals</h2>
+    <small id="signal-summary"></small>
+    <div id="cards"></div>
+    <button id="show-more" hidden type="button">Show more</button>
+    <section id="empty" hidden>
+      <h2 id="heading"></h2>
+      <p id="hint"></p>
+    </section>
+    <button id="sample" type="button">Test notification</button>
+    <button id="stop-scanner" hidden>Disconnect</button>
+    <button id="forget-token" hidden>Forget saved token</button>
+    <a class="journal-link" href="journal.html" target="_blank" rel="noopener">Export signal and paper-trade log</a>
+    <small>Live market signals | Manual trading</small>
+  </main>
+  </div>
+</body>
+</html>
