@@ -6,7 +6,7 @@ type LiveSignal = {
   buy: number; sell: number; volume: number; ltq: number;
   bidQty: number; askQty: number;
 };
-type ScanState = { status: string; rows: any[]; now: number; exits?: any[] };
+type ScanState = { status: string; rows: any[]; now: number; exits?: any[]; errorCode?: number };
 type StorageApi = {
   rememberToken(token: string): Promise<void>; readToken(): Promise<string | null>;
   forgetToken(): Promise<void>; journalDay(day: string): Promise<any[]>;
@@ -96,7 +96,7 @@ async function start(token: string) {
       morningBrief: false,
       taken: () => ({}),
       emit: (state: ScanState) => {
-        latest = state;
+        latest = { ...state, errorCode: scanner?.errorCode };
         for (const row of state.rows ?? []) {
           const signal = mapSignal(row);
           if (signal) alerts.set(signal.id, signal);
@@ -121,7 +121,7 @@ async function start(token: string) {
         const day = w().RadarMarket?.dayOf(row?.decision ?? row?.at ?? Date.now()) ?? today();
         void w().RadarStorage!.journalRows([{ day, row }]).catch(() => {});
       },
-      onAuthError: () => { latest = { status: "Token rejected", rows: [], now: Date.now() }; },
+      onAuthError: () => { latest = { status: "Token rejected", rows: [], now: Date.now(), errorCode: scanner?.errorCode }; },
     });
     await scanner.start();
   })().finally(() => { pendingStart = undefined; });
@@ -138,7 +138,15 @@ export async function browserApi<T>(path: string, body?: any): Promise<T> {
   if (path === "broker/status") {
     const token = await storage.readToken();
     if (token && !scanner) await start(token);
-    return { connected: !!token && !["Token rejected", "Scanner startup failed"].includes(latest.status), market: latest.status === "Market closed" ? "closed" : latest.status === "Scanning" ? "open" : "unknown", status: latest.status } as T;
+    const failed = ["Token rejected", "Scanner startup failed"].includes(latest.status);
+    const error = latest.status === "Token rejected"
+      ? `Upstox rejected the token${latest.errorCode ? ` (HTTP ${latest.errorCode})` : ""}. Check that it is current, then reconnect.`
+      : latest.status === "Scanner startup failed"
+        ? latest.errorCode
+          ? `Scanner setup failed (HTTP ${latest.errorCode}). Check the token's Upstox API access and retry.`
+          : "Could not reach Upstox or load its market instruments. Check network access and retry."
+        : "";
+    return { connected: !!token && !failed, market: latest.status === "Market closed" ? "closed" : latest.status === "Scanning" ? "open" : "unknown", status: latest.status, error } as T;
   }
   if (path === "broker/connect") {
     if (typeof body?.token !== "string" || body.token.length < 20) throw Error("Paste a valid Upstox access token.");

@@ -40,6 +40,11 @@ const server = http.createServer((req, res) => {
       window.RadarBrowserScanner = { BrowserScanner: class {
         constructor(token, options) { this.options = options; this.token = token; }
         async start() {
+          if (this.token.startsWith("bad")) {
+            this.errorCode = 401;
+            this.options.onAuthError();
+            return;
+          }
           const at = Date.now();
           this.options.emit({ status:"Scanning", now:at, rows:[{
             symbol:"NIFTY", side:"CALL", at, until:at+60000, volume:2.4,
@@ -61,6 +66,12 @@ const server = http.createServer((req, res) => {
     await page.keyboard.press("Escape");
     await page.getByRole("switch", {name:"Desktop Notifications"}).click();
     assert.equal(await page.getByRole("switch", {name:"Desktop Notifications"}).getAttribute("aria-checked"), "true");
+
+    const rejected = await context.newPage();
+    await rejected.goto(`http://127.0.0.1:${server.address().port}/`);
+    await rejected.getByPlaceholder("Paste Access Token").fill("bad-test-token-12345678901234567890");
+    await rejected.getByRole("button", {name:"Connect Upstox"}).click();
+    await rejected.getByRole("alert").filter({hasText:"Upstox rejected the token (HTTP 401)"}).first().waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

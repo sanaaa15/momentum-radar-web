@@ -343,12 +343,18 @@ export default function Home() {
     [brokerKnown, setBrokerKnown] = useState(false);
   async function refresh() {
     try {
-      const state = await api<{ connected: boolean; market?: string }>("broker/status");
+      const state = await api<{ connected: boolean; market?: string; status?: string; error?: string }>("broker/status");
       connect(state.connected);
       setBrokerKnown(true);
       setMarket(state.market === "closed" ? "closed" : state.market === "open" ? "open" : "unknown");
-      if (!state.connected) { go("Alerts"); toggle("Connect"); }
-      else toggle(current => current === "Connect" ? "" : current);
+      if (!state.connected) {
+        go("Alerts");
+        toggle("Connect");
+        warn(state.error || "");
+      } else {
+        warn("");
+        toggle(current => current === "Connect" ? "" : current);
+      }
       const rows = await api<Signal[]>("alerts");
       load(rows);
       const id = location.hash.slice(1);
